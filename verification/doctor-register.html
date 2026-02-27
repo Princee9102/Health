@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Registration - Health Clinic</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Custom Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3B82F6',
+                        secondary: '#10B981',
+                        accent: '#6366F1'
+                    },
+                    animation: {
+                        'slide-in': 'slideIn 0.3s ease-out',
+                        'slide-out': 'slideOut 0.3s ease-in',
+                        'fade-in': 'fadeIn 0.5s ease-out'
+                    },
+                    keyframes: {
+                        slideIn: {
+                            '0%': { transform: 'translateX(100%)', opacity: '0' },
+                            '100%': { transform: 'translateX(0)', opacity: '1' }
+                        },
+                        slideOut: {
+                            '0%': { transform: 'translateX(0)', opacity: '1' },
+                            '100%': { transform: 'translateX(100%)', opacity: '0' }
+                        },
+                        fadeIn: {
+                            '0%': { opacity: '0', transform: 'translateY(10px)' },
+                            '100%': { opacity: '1', transform: 'translateY(0)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Custom Styles -->
+    <style>
+        /* Custom file input styling */
+        .file-input-wrapper {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .file-input-wrapper input[type='file'] {
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            cursor: pointer;
+            width: 100%;
+            height: 100%;
+        }
+        
+        /* Gradient background */
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        /* Form container styling */
+        .form-container {
+            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.95);
+        }
+    </style>
+</head>
+<body class="min-h-screen gradient-bg">
+    <!-- Navigation -->
+    <nav class="bg-white shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center">
+                    <a href="/" class="flex items-center gap-2">
+                        <svg class="w-8 h-8 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path>
+                        </svg>
+                        <span class="font-bold text-xl text-gray-800">HealthClinic</span>
+                    </a>
+                </div>
+                <div class="flex items-center gap-4">
+                    <a href="admin/admin-login.html" class="text-gray-600 hover:text-primary transition-colors">
+                        Admin Login
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="py-12 px-4">
+        <div class="max-w-2xl mx-auto">
+            <!-- Header -->
+            <div class="text-center mb-8 animate-fade-in">
+                <h1 class="text-3xl md:text-4xl font-bold text-white mb-3">
+                    Doctor Registration
+                </h1>
+                <p class="text-blue-100">
+                    Join our network of healthcare professionals. Fill in your details below.
+                </p>
+            </div>
+
+            <!-- Registration Form -->
+            <div class="form-container rounded-2xl shadow-2xl p-8 animate-fade-in">
+                <form id="doctorRegistrationForm" class="space-y-6">
+                    <!-- Full Name -->
+                    <div>
+                        <label for="fullName" class="block text-sm font-medium text-gray-700 mb-2">
+                            Full Name <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="text" 
+                            id="fullName" 
+                            name="fullName" 
+                            required
+                            placeholder="Dr. John Smith"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Email -->
+                    <div>
+                        <label for="email" class="block text-sm font-medium text-gray-700 mb-2">
+                            Email Address <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="email" 
+                            id="email" 
+                            name="email" 
+                            required
+                            placeholder="doctor@example.com"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Password -->
+                    <div>
+                        <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
+                            Password <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="password" 
+                            id="password" 
+                            name="password" 
+                            required
+                            minlength="6"
+                            placeholder="Minimum 6 characters"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Phone -->
+                    <div>
+                        <label for="phone" class="block text-sm font-medium text-gray-700 mb-2">
+                            Phone Number <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="tel" 
+                            id="phone" 
+                            name="phone" 
+                            required
+                            placeholder="+1 (555) 000-0000"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Specialization -->
+                    <div>
+                        <label for="specialization" class="block text-sm font-medium text-gray-700 mb-2">
+                            Specialization <span class="text-red-500">*</span>
+                        </label>
+                        <select 
+                            id="specialization" 
+                            name="specialization" 
+                            required
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none bg-white"
+                        >
+                            <option value="">Select your specialization</option>
+                            <option value="General Practitioner">General Practitioner</option>
+                            <option value="Cardiologist">Cardiologist</option>
+                            <option value="Dermatologist">Dermatologist</option>
+                            <option value="Neurologist">Neurologist</option>
+                            <option value="Orthopedic">Orthopedic</option>
+                            <option value="Pediatrician">Pediatrician</option>
+                            <option value="Psychiatrist">Psychiatrist</option>
+                            <option value="Gynecologist">Gynecologist</option>
+                            <option value="Ophthalmologist">Ophthalmologist</option>
+                            <option value="ENT Specialist">ENT Specialist</option>
+                            <option value="Dentist">Dentist</option>
+                            <option value="Surgeon">Surgeon</option>
+                            <option value="Oncologist">Oncologist</option>
+                            <option value="Urologist">Urologist</option>
+                            <option value="Radiologist">Radiologist</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+
+                    <!-- Experience -->
+                    <div>
+                        <label for="experience" class="block text-sm font-medium text-gray-700 mb-2">
+                            Years of Experience <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="number" 
+                            id="experience" 
+                            name="experience" 
+                            required
+                            min="0"
+                            max="60"
+                            placeholder="e.g., 5"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Hospital/Clinic Name -->
+                    <div>
+                        <label for="hospital" class="block text-sm font-medium text-gray-700 mb-2">
+                            Clinic/Hospital Name <span class="text-red-500">*</span>
+                        </label>
+                        <input 
+                            type="text" 
+                            id="hospital" 
+                            name="hospital" 
+                            required
+                            placeholder="City General Hospital"
+                            class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent transition-all outline-none"
+                        >
+                    </div>
+
+                    <!-- Degree Upload -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                            Medical Degree Certificate <span class="text-red-500">*</span>
+                        </label>
+                        <div class="file-input-wrapper border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer" id="dropZone">
+                            <input 
+                                type="file" 
+                                id="degreeFile" 
+                                name="degreeFile" 
+                                required
+                                accept=".pdf,.jpg,.jpeg,.png"
+                            >
+                            <div class="flex flex-col items-center gap-3" id="uploadPlaceholder">
+                                <svg class="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                                </svg>
+                                <div>
+                                    <p class="text-gray-600 font-medium">Click to upload or drag and drop</p>
+                                    <p class="text-sm text-gray-400">PDF, JPG, or PNG (Max 5MB)</p>
+                                </div>
+                            </div>
+                            <div class="hidden flex items-center justify-center gap-3" id="fileSelected">
+                                <svg class="w-8 h-8 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                                </svg>
+                                <span class="text-gray-700" id="fileName">File selected</span>
+                            </div>
+                        </div>
+                        <!-- Upload Progress Bar -->
+                        <div class="hidden mt-3" id="uploadProgress">
+                            <div class="flex justify-between text-sm text-gray-600 mb-1">
+                                <span>Uploading...</span>
+                                <span id="progressPercent">0%</span>
+                            </div>
+                            <div class="w-full bg-gray-200 rounded-full h-2">
+                                <div class="bg-primary h-2 rounded-full transition-all duration-300" id="progressBar" style="width: 0%"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Terms & Conditions -->
+                    <div class="flex items-start gap-3">
+                        <input 
+                            type="checkbox" 
+                            id="terms" 
+                            name="terms" 
+                            required
+                            class="mt-1 w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
+                        >
+                        <label for="terms" class="text-sm text-gray-600">
+                            I agree to the <a href="#" class="text-primary hover:underline">Terms & Conditions</a> 
+                            and certify that all information provided is accurate and my medical credentials are valid.
+                        </label>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button 
+                        type="submit" 
+                        id="submitBtn"
+                        class="w-full bg-primary hover:bg-blue-600 text-white font-semibold py-4 rounded-lg transition-all duration-300 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <span>Register as Doctor</span>
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
+                        </svg>
+                    </button>
+                </form>
+
+                <!-- Login Link -->
+                <p class="text-center text-gray-600 mt-6">
+                    Already registered? 
+                    <a href="#" class="text-primary hover:underline font-medium">Login here</a>
+                </p>
+            </div>
+
+            <!-- Status Card (shown after registration) -->
+            <div class="hidden form-container rounded-2xl shadow-2xl p-8 mt-8 animate-fade-in" id="statusCard">
+                <div class="text-center">
+                    <div class="w-20 h-20 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg class="w-10 h-10 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <h2 class="text-2xl font-bold text-gray-800 mb-2">Registration Submitted!</h2>
+                    <p class="text-gray-600 mb-4">
+                        Your application is pending review. Our admin team will verify your credentials and approve your account within 24-48 hours.
+                    </p>
+                    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-left">
+                        <h3 class="font-semibold text-blue-800 mb-2">What's Next?</h3>
+                        <ul class="text-sm text-blue-700 space-y-1">
+                            <li>• You will receive an email notification once approved</li>
+                            <li>• After approval, you can log in to your doctor dashboard</li>
+                            <li>• Contact support if you don't hear back within 48 hours</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white/10 backdrop-blur-sm py-6 mt-12">
+        <div class="max-w-7xl mx-auto px-4 text-center text-white/80">
+            <p>&copy; 2026 HealthClinic. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
+    
+    <!-- Firebase Config -->
+    <script src="js/firebase-config.js"></script>
+    
+    <!-- Doctor Registration Logic -->
+    <script src="js/doctor-register.js"></script>
+</body>
+</html>

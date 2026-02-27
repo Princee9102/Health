@@ -1,0 +1,17 @@
+{
+  "name": "healthcare-booking-system",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "backend": "cd backend && npm run dev",
+    "frontend": "cd frontend && npm start",
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install"
+  },
+  "description": "Healthcare Appointment Booking System with Google Sheets Integration",
+  "author": "HealthCare Team",
+  "license": "MIT"
+}
