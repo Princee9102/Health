@@ -1,13 +1,36 @@
+const db = require('../config/db');
 
-const firestoreService = require('../services/firestoreService');
+// Map SQL row to standard format expected by frontend React client
+const formatDoctor = (row) => ({
+  DoctorID: row.id,
+  id: row.id,
+  Name: row.name,
+  Email: row.email,
+  Phone: row.phone || '',
+  Specialization: row.specialization || '',
+  Department: row.department || row.specialization || 'General Medicine',
+  Qualification: row.qualification || '',
+  Experience: row.experience || 0,
+  ConsultationFee: row.consultation_fee ? parseFloat(row.consultation_fee) : 0,
+  About: row.about || '',
+  Languages: row.languages ? row.languages.split(',') : ['English'],
+  Address: row.address || '',
+  Status: row.status || 'Active',
+  status: row.status || 'Active',
+  approvedAt: row.approved_at,
+  approvedBy: row.approved_by,
+  createdAt: row.created_at,
+});
 
 // Get all doctors
 exports.getAllDoctors = async (req, res) => {
   try {
-    const doctors = await firestoreService.getAllDoctors();
+    const doctorsRes = await db.query("SELECT * FROM doctors WHERE status = 'Active' ORDER BY name ASC");
+    const formatted = doctorsRes.rows.map(formatDoctor);
+
     res.json({
       success: true,
-      data: doctors,
+      data: formatted,
     });
   } catch (error) {
     console.error('Get doctors error:', error);
@@ -23,13 +46,15 @@ exports.getAllDoctors = async (req, res) => {
 exports.getDoctorsByDepartment = async (req, res) => {
   try {
     const { department } = req.params;
-    const allDoctors = await firestoreService.getAllDoctors();
-    const doctors = allDoctors.filter(
-      (doc) => doc.Department === department && doc.status === 'Active'
+    const doctorsRes = await db.query(
+      "SELECT * FROM doctors WHERE department = $1 AND status = 'Active' ORDER BY name ASC",
+      [department]
     );
+    const formatted = doctorsRes.rows.map(formatDoctor);
+
     res.json({
       success: true,
-      data: doctors,
+      data: formatted,
     });
   } catch (error) {
     console.error('Get doctors by department error:', error);
@@ -45,16 +70,18 @@ exports.getDoctorsByDepartment = async (req, res) => {
 exports.getDoctorById = async (req, res) => {
   try {
     const { doctorId } = req.params;
-    const doctor = await firestoreService.getDoctorById(doctorId);
-    if (!doctor) {
+    const doctorRes = await db.query('SELECT * FROM doctors WHERE id = $1', [doctorId]);
+    
+    if (doctorRes.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Doctor not found',
       });
     }
+
     res.json({
       success: true,
-      data: doctor,
+      data: formatDoctor(doctorRes.rows[0]),
     });
   } catch (error) {
     console.error('Get doctor error:', error);
@@ -69,9 +96,11 @@ exports.getDoctorById = async (req, res) => {
 // Get all departments
 exports.getDepartments = async (req, res) => {
   try {
-    const doctors = await firestoreService.getAllDoctors();
-    // Extract unique departments
-    const departments = [...new Set(doctors.map((doc) => doc.Department))].filter(Boolean);
+    const departmentsRes = await db.query(
+      "SELECT DISTINCT department FROM doctors WHERE status = 'Active' AND department IS NOT NULL AND department != ''"
+    );
+    const departments = departmentsRes.rows.map((row) => row.department);
+
     res.json({
       success: true,
       data: departments,
@@ -86,11 +115,11 @@ exports.getDepartments = async (req, res) => {
   }
 };
 
-// Delete a doctor by ID
+// Delete a doctor by ID (Admin Dashboard)
 exports.deleteDoctor = async (req, res) => {
   try {
     const { doctorId } = req.params;
-    console.log('🗑️ Deleting doctor:', doctorId);
+    console.log('🗑️ Deleting doctor from PostgreSQL:', doctorId);
     
     if (!doctorId) {
       return res.status(400).json({
@@ -99,7 +128,15 @@ exports.deleteDoctor = async (req, res) => {
       });
     }
 
-    await firestoreService.deleteDoctor(doctorId);
+    const checkDoctor = await db.query('SELECT name FROM doctors WHERE id = $1', [doctorId]);
+    if (checkDoctor.rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Doctor not found in database',
+      });
+    }
+
+    await db.query('DELETE FROM doctors WHERE id = $1', [doctorId]);
     console.log('✅ Doctor deleted successfully:', doctorId);
     
     res.json({

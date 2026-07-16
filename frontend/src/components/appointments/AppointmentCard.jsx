@@ -1,13 +1,154 @@
 import React, { useState } from 'react';
 import { format, parseISO, isPast } from 'date-fns';
 import toast from 'react-hot-toast';
-import { firestore } from '../../config/firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { appointmentsAPI } from '../../services/api';
 
 const AppointmentCard = ({ appointment, onUpdate }) => {
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showPrescriptionModal, setShowPrescriptionModal] = useState(false);
+
+  const handlePrint = () => {
+    const printContent = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <title>Prescription - Patient</title>
+        <style>
+          body {
+            font-family: 'Arial', sans-serif;
+            padding: 40px;
+            max-width: 800px;
+            margin: 0 auto;
+          }
+          .header {
+            text-align: center;
+            border-bottom: 2px solid #4F46E5;
+            padding-bottom: 20px;
+            margin-bottom: 30px;
+          }
+          .clinic-name {
+            font-size: 28px;
+            font-weight: bold;
+            color: #4F46E5;
+            margin-bottom: 5px;
+          }
+          .clinic-tagline {
+            color: #666;
+            font-size: 14px;
+          }
+          .rx-symbol {
+            font-size: 36px;
+            color: #4F46E5;
+            margin: 20px 0;
+          }
+          .patient-info {
+            background: #f3f4f6;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+          }
+          .patient-info h3 {
+            margin: 0 0 15px 0;
+            color: #374151;
+          }
+          .patient-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+          }
+          .patient-grid p {
+            margin: 5px 0;
+            font-size: 14px;
+          }
+          .patient-grid strong {
+            color: #4b5563;
+          }
+          .prescription-section {
+            margin-bottom: 30px;
+          }
+          .prescription-section h4 {
+            color: #4F46E5;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+          }
+          .prescription-content {
+            white-space: pre-wrap;
+            background: #fafafa;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #4F46E5;
+            min-height: 100px;
+          }
+          .footer {
+            margin-top: 50px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+          }
+          .signature-line {
+            border-top: 1px solid #374151;
+            width: 200px;
+            padding-top: 5px;
+            text-align: center;
+            color: #666;
+          }
+          .date-info {
+            color: #666;
+            font-size: 14px;
+          }
+          @media print {
+            body { padding: 20px; }
+          }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div class="clinic-name">HealthCare Medical Center</div>
+          <div class="clinic-tagline">Your Health, Our Priority</div>
+          <div class="rx-symbol">℞</div>
+        </div>
+        
+        <div class="patient-info">
+          <h3>Patient Information</h3>
+          <div class="patient-grid">
+            <p><strong>Doctor:</strong> Dr. ${appointment.DoctorName}</p>
+            <p><strong>Department:</strong> ${appointment.DoctorSpecialization || 'General'}</p>
+          </div>
+        </div>
+        
+        <div class="prescription-section">
+          <h4>Diagnosis / Doctor's Notes</h4>
+          <div class="prescription-content">${appointment.DoctorNotes || 'No diagnosis notes provided.'}</div>
+        </div>
+        
+        <div class="prescription-section">
+          <h4>Prescription</h4>
+          <div class="prescription-content">${appointment.Prescription || 'No prescription details provided.'}</div>
+        </div>
+        
+        <div class="footer">
+          <div class="date-info">
+            <p><strong>Date:</strong> ${appointment.Date}</p>
+            <p><strong>Time:</strong> ${appointmentTime}</p>
+          </div>
+          <div class="signature-line">
+            Dr. ${appointment.DoctorName}'s Signature
+          </div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(printContent);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
+    printWindow.close();
+  };
 
   const appointmentDate = parseISO(appointment.Date);
   const isPastAppointment = isPast(appointmentDate);
@@ -16,18 +157,8 @@ const AppointmentCard = ({ appointment, onUpdate }) => {
   const handleCancel = async () => {
     setIsCancelling(true);
     try {
-      const appointmentRef = doc(
-        firestore,
-        'appointments',
-        appointment.id || appointment.AppointmentID
-      );
-
-      await updateDoc(appointmentRef, {
-        status: 'cancelled',
-        cancelReason,
-        cancelledAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const appointmentId = appointment.id || appointment.AppointmentID;
+      await appointmentsAPI.cancel(appointmentId, cancelReason);
 
       toast.success('Appointment cancelled');
       setShowCancelModal(false);
@@ -95,11 +226,21 @@ const AppointmentCard = ({ appointment, onUpdate }) => {
             Cancel Appointment
           </button>
         )}
+
+        {/* View Prescription Button */}
+        {appointment.Status === 'Completed' && (appointment.Prescription || appointment.DoctorNotes) && (
+          <button
+            onClick={() => setShowPrescriptionModal(true)}
+            className="w-full bg-indigo-50 text-indigo-700 py-2 rounded-lg hover:bg-indigo-100 font-semibold"
+          >
+            View Prescription
+          </button>
+        )}
       </div>
 
       {/* Cancel Modal */}
       {showCancelModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 w-96">
             <h3 className="font-semibold mb-3">Cancel Appointment</h3>
 
@@ -125,6 +266,83 @@ const AppointmentCard = ({ appointment, onUpdate }) => {
               >
                 {isCancelling ? 'Cancelling...' : 'Confirm'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Prescription Modal */}
+      {showPrescriptionModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-indigo-50 rounded-t-2xl">
+              <div>
+                <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+                  <span className="text-indigo-600 text-2xl">℞</span> Prescription Details
+                </h2>
+                <p className="text-sm text-gray-500">
+                  Dr. {appointment.DoctorName} • {appointment.DoctorSpecialization || 'General'}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowPrescriptionModal(false)}
+                className="text-gray-500 hover:text-gray-700 p-2 hover:bg-gray-100 rounded-full"
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="p-6">
+              <div className="grid grid-cols-2 gap-4 mb-6 p-4 bg-gray-50 rounded-lg">
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Consultation Date</p>
+                  <p className="font-medium text-gray-900">
+                    {format(appointmentDate, 'EEEE, MMMM d, yyyy')}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Time Slot</p>
+                  <p className="font-medium text-gray-900">{appointmentTime}</p>
+                </div>
+              </div>
+
+              <div className="mb-6">
+                <h4 className="text-sm font-semibold text-gray-800 mb-2">Diagnosis & Observations</h4>
+                <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-xl">
+                  <p className="text-gray-700 whitespace-pre-wrap">
+                    {appointment.DoctorNotes || 'No notes provided by the doctor.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-6">
+                <h4 className="text-sm font-semibold text-gray-800 mb-2">Rx - Prescribed Medications</h4>
+                <div className="p-4 bg-indigo-50/50 border border-indigo-100 rounded-xl border-l-4 border-l-indigo-500">
+                  <p className="text-gray-700 font-mono whitespace-pre-wrap">
+                    {appointment.Prescription || 'No prescription details provided.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+                <button
+                  onClick={handlePrint}
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg shadow transition-colors flex items-center gap-2"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                  </svg>
+                  Print Prescription
+                </button>
+                <button
+                  onClick={() => setShowPrescriptionModal(false)}
+                  className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>

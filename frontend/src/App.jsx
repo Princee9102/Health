@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
@@ -10,10 +10,11 @@ import DoctorLayout from './components/doctor/DoctorLayout';
 
 // Pages
 import Home from './pages/Home';
-import Login from './pages/Login';
+import LoginPortal from './pages/LoginPortal';
 import Register from './pages/Register';
 import BookAppointment from './pages/BookAppointment';
 import MyAppointments from './pages/MyAppointments';
+import MyPrescriptions from './pages/MyPrescriptions';
 import Doctors from './pages/Doctors';
 
 // Doctor Pages
@@ -23,6 +24,7 @@ import DoctorAppointments from './pages/doctor/DoctorAppointments';
 import DoctorSchedule from './pages/doctor/DoctorSchedule';
 import DoctorPatients from './pages/doctor/DoctorPatients';
 import DoctorProfile from './pages/doctor/DoctorProfile';
+import DoctorMessages from './pages/doctor/DoctorMessages';
 
 // Verification Pages (Doctor Registration & Admin)
 import DoctorRegister from './pages/verification/DoctorRegister';
@@ -96,9 +98,14 @@ const DoctorProtectedRoute = ({ children }) => {
 };
 
 const AppContent = () => {
+  const location = useLocation();
+  const isDoctorRoute = location.pathname.startsWith('/doctor');
+  const isAdminRoute = location.pathname.startsWith('/admin');
+  const hideMainNav = isDoctorRoute || isAdminRoute;
+
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-      <Navbar />
+      {!hideMainNav && <Navbar />}
       <main className="flex-grow">
         <Routes>
           <Route path="/" element={<Home />} />
@@ -107,7 +114,7 @@ const AppContent = () => {
             path="/login"
             element={
               <PublicRoute>
-                <Login />
+                <LoginPortal />
               </PublicRoute>
             }
           />
@@ -132,6 +139,14 @@ const AppContent = () => {
             element={
               <ProtectedRoute>
                 <MyAppointments />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/my-prescriptions"
+            element={
+              <ProtectedRoute>
+                <MyPrescriptions />
               </ProtectedRoute>
             }
           />
@@ -178,13 +193,21 @@ const AppContent = () => {
               </DoctorProtectedRoute>
             }
           />
+          <Route
+            path="/doctor/messages"
+            element={
+              <DoctorProtectedRoute>
+                <DoctorMessages />
+              </DoctorProtectedRoute>
+            }
+          />
           {/* Admin Routes */}
           <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <Footer />
+      {!hideMainNav && <Footer />}
     </div>
   );
 };

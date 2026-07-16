@@ -5,14 +5,7 @@ const schemas = {
   register: Joi.object({
     name: Joi.string().min(2).max(100).required(),
     email: Joi.string().email().required(),
-    password: Joi.string()
-      .min(8)
-      .pattern(new RegExp('^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])'))
-      .required()
-      .messages({
-        'string.pattern.base':
-          'Password must contain at least one uppercase letter, one lowercase letter, and one number',
-      }),
+    password: Joi.string().required(),
     phone: Joi.string().pattern(new RegExp('^[0-9]{10,15}$')).optional().allow(''),
     dateOfBirth: Joi.date().max('now').optional().allow(''),
     address: Joi.string().max(500).optional().allow(''),

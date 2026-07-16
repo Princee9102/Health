@@ -11,6 +11,11 @@ const authRoutes = require('./routes/auth');
 const appointmentRoutes = require('./routes/appointments');
 const doctorRoutes = require('./routes/doctors');
 const doctorDashboardRoutes = require('./routes/doctorDashboard');
+const adminRoutes = require('./routes/admin');
+const messageRoutes = require('./routes/messages');
+
+// Database initialization
+require('./config/db');
 
 // Import middleware
 const { apiLimiter } = require('./middleware/rateLimiter');
@@ -74,6 +79,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/doctors', doctorRoutes);
 app.use('/api', doctorDashboardRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api', messageRoutes);
 
 // Socket.io connection handling
 io.on('connection', (socket) => {

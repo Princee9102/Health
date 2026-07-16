@@ -1,12 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { createUserWithEmailAndPassword, deleteUser } from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
-import { firebaseAuth, firestore } from '../../config/firebase';
+import { Link } from 'react-router-dom';
+import { authAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 
 const DoctorRegister = () => {
-  const navigate = useNavigate();
   const fileInputRef = useRef(null);
   
   const [formData, setFormData] = useState({
@@ -122,19 +119,8 @@ const DoctorRegister = () => {
     setIsSubmitting(true);
     setIsUploading(true);
 
-    let createdUser = null;
-
     try {
-      // Step 1: Create user account
-      const userCredential = await createUserWithEmailAndPassword(
-        firebaseAuth,
-        formData.email,
-        formData.password
-      );
-      createdUser = userCredential.user;
-      const userId = createdUser.uid;
-
-      // Step 2: Convert degree file to base64
+      // Convert degree file to base64
       let degreeBase64 = null;
       const degreeFileInfo = {
         fileName: degreeFile.name,
@@ -155,60 +141,31 @@ const DoctorRegister = () => {
 
       toast.loading('Saving registration...', { id: 'save' });
 
-      // Step 3: Save doctor data to Firestore
-      const doctorData = {
-        uid: userId,
+      // Save doctor data using backend API
+      const response = await authAPI.doctorRegister({
         name: formData.fullName,
-        email: formData.email.toLowerCase(),
+        email: formData.email,
+        password: formData.password,
         phone: formData.phone,
         specialization: formData.specialization,
-        experience: parseInt(formData.experience),
+        experience: formData.experience,
         hospital: formData.hospital,
         degreeFile: degreeFileInfo,
-        degreeUrl: degreeBase64, // Now stores base64 data URL directly
-        status: 'pending',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      };
+        degreeUrl: degreeBase64
+      });
 
-      await setDoc(doc(firestore, 'pending_doctors', userId), doctorData);
-
-      // Sign out the user (they can't login until approved)
-      await firebaseAuth.signOut();
-
-      toast.success('Registration successful! Pending admin approval.', { id: 'save' });
-      setShowSuccess(true);
-
+      if (response && response.data && response.data.success) {
+        toast.success('Registration successful! Pending admin approval.', { id: 'save' });
+        setShowSuccess(true);
+      } else {
+        toast.error(response?.data?.message || 'Registration failed', { id: 'save' });
+      }
     } catch (error) {
       console.error('Registration error:', error);
       toast.dismiss('save');
       toast.dismiss('upload');
       
-      // If user was created but registration failed, delete the auth user
-      if (createdUser) {
-        try {
-          await deleteUser(createdUser);
-          console.log('Cleaned up incomplete registration');
-        } catch (deleteError) {
-          console.error('Error cleaning up user:', deleteError);
-        }
-      }
-      
-      let errorMessage = 'Registration failed. Please try again.';
-      switch (error.code) {
-        case 'auth/email-already-in-use':
-          errorMessage = 'This email is already registered. Please use a different email or login.';
-          break;
-        case 'auth/invalid-email':
-          errorMessage = 'Please enter a valid email address.';
-          break;
-        case 'auth/weak-password':
-          errorMessage = 'Password should be at least 6 characters.';
-          break;
-        default:
-          errorMessage = error.message || errorMessage;
-      }
-      
+      const errorMessage = error.response?.data?.message || 'Registration failed. Please try again.';
       toast.error(errorMessage);
     } finally {
       setIsSubmitting(false);
@@ -315,8 +272,7 @@ const DoctorRegister = () => {
                 value={formData.password}
                 onChange={handleInputChange}
                 required
-                minLength="6"
-                placeholder="Minimum 6 characters"
+                placeholder="Enter password"
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all outline-none"
               />
             </div>

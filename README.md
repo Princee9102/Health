@@ -1,5 +1,4 @@
-# Healthcare SAAS Application
-
+# Healthcare Appointment Booking System
 
 A full-stack healthcare appointment booking system with real-time Google Sheets integration.
 

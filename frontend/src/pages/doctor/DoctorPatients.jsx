@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { firestore } from '../../config/firebase';
-import { collection, getDocs, query, where } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
+import { doctorAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 
 const DoctorPatients = () => {
@@ -12,46 +11,20 @@ const DoctorPatients = () => {
   const [selectedPatient, setSelectedPatient] = useState(null);
 
   useEffect(() => {
-    if (user?.uid) {
+    if (user?.id) {
       fetchPatients();
     }
-  }, [user?.uid]);
+  }, [user?.id]);
 
   const fetchPatients = async () => {
     try {
       setLoading(true);
-      
-      // Fetch all appointments for this doctor
-      const appointmentsRef = collection(firestore, 'appointments');
-      const q = query(appointmentsRef, where('doctorId', '==', user.uid));
-      const snapshot = await getDocs(q);
-      
-      // Extract unique patients from appointments
-      const patientsMap = new Map();
-      snapshot.docs.forEach(doc => {
-        const apt = doc.data();
-        if (apt.patientId && !patientsMap.has(apt.patientId)) {
-          patientsMap.set(apt.patientId, {
-            id: apt.patientId,
-            name: apt.patientName || 'Patient',
-            email: apt.patientEmail || '',
-            phone: apt.patientPhone || '',
-            lastVisit: apt.date,
-            totalVisits: 1
-          });
-        } else if (apt.patientId) {
-          const existing = patientsMap.get(apt.patientId);
-          existing.totalVisits += 1;
-          if (apt.date > existing.lastVisit) {
-            existing.lastVisit = apt.date;
-          }
-        }
-      });
-      
-      setPatients(Array.from(patientsMap.values()));
+      const response = await doctorAPI.getPatients();
+      if (response.data && response.data.success) {
+        setPatients(response.data.data || []);
+      }
     } catch (error) {
       console.error('Error fetching patients:', error);
-      // Show empty state for new doctors
       setPatients([]);
     } finally {
       setLoading(false);

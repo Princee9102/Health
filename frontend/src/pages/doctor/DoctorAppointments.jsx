@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { firestore } from '../../config/firebase';
-import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
+import { doctorAPI, messagesAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 
 const DoctorAppointments = () => {
@@ -17,31 +16,20 @@ const DoctorAppointments = () => {
   const [showModal, setShowModal] = useState(false);
   const [prescription, setPrescription] = useState('');
   const [doctorNotes, setDoctorNotes] = useState('');
+  const [patientMessage, setPatientMessage] = useState('');
 
   const fetchAppointments = useCallback(async () => {
-    if (!user?.uid) return;
-    
     try {
       setLoading(true);
-      const appointmentsRef = collection(firestore, 'appointments');
-      const q = query(appointmentsRef, where('doctorId', '==', user.uid));
-      const snapshot = await getDocs(q);
-      
-      const appointmentsList = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        status: doc.data().status?.charAt(0).toUpperCase() + doc.data().status?.slice(1) || 'Scheduled'
-      }));
-      
-      setAppointments(appointmentsList);
+      const response = await doctorAPI.getAppointments();
+      setAppointments(response.data.data);
     } catch (error) {
       console.error('Error fetching appointments:', error);
-      // Show empty state for new doctors
       setAppointments([]);
     } finally {
       setLoading(false);
     }
-  }, [user?.uid]);
+  }, []);
 
   useEffect(() => {
     fetchAppointments();
@@ -49,11 +37,7 @@ const DoctorAppointments = () => {
 
   const handleStatusUpdate = async (appointmentId, newStatus) => {
     try {
-      const appointmentRef = doc(firestore, 'appointments', appointmentId);
-      await updateDoc(appointmentRef, {
-        status: newStatus.toLowerCase(),
-        updatedAt: serverTimestamp()
-      });
+      await doctorAPI.updateAppointmentStatus(appointmentId, newStatus);
       toast.success(`Appointment ${newStatus.toLowerCase()}`);
       fetchAppointments();
     } catch (error) {
@@ -72,12 +56,7 @@ const DoctorAppointments = () => {
 
   const handleSaveNotes = async () => {
     try {
-      const appointmentRef = doc(firestore, 'appointments', selectedAppointment.id);
-      await updateDoc(appointmentRef, {
-        prescription,
-        doctorNotes,
-        updatedAt: serverTimestamp()
-      });
+      await doctorAPI.updateAppointmentNotes(selectedAppointment.id, prescription, doctorNotes);
       setAppointments(prev =>
         prev.map(apt =>
           apt.id === selectedAppointment.id 
@@ -89,6 +68,30 @@ const DoctorAppointments = () => {
     } catch (error) {
       console.error('Error saving notes:', error);
       toast.error('Failed to save notes');
+    }
+  };
+
+  const handleSendMessage = async () => {
+    if (!selectedAppointment || !patientMessage.trim()) return;
+    try {
+      await messagesAPI.send(selectedAppointment.patientId, patientMessage.trim());
+      toast.success('Message sent to patient dashboard');
+      setPatientMessage('');
+    } catch (error) {
+      console.error('Error sending message:', error);
+      toast.error('Failed to send message');
+    }
+  };
+
+  const handleEmailToPatient = async () => {
+    if (!selectedAppointment) return;
+    try {
+      const emailContent = `Hello ${selectedAppointment.patientName},\n\nYour prescription has been updated by Dr. ${user?.name || 'your doctor'}:\n\nDiagnosis/Notes: ${doctorNotes || 'N/A'}\n\nPrescription:\n${prescription || 'N/A'}\n\nThank you for choosing HealthCare!`;
+      await messagesAPI.send(selectedAppointment.patientId, emailContent);
+      toast.success('Prescription copy sent to patient dashboard');
+    } catch (error) {
+      console.error('Error sending prescription details:', error);
+      toast.error('Failed to send prescription copy');
     }
   };
 
@@ -261,170 +264,7 @@ const DoctorAppointments = () => {
     toast.success('Prescription printed');
   };
 
-  // Appointment Detail Modal
-  const AppointmentModal = () => {
-    if (!selectedAppointment) return null;
-
-    return (
-      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
-          {/* Header */}
-          <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-indigo-50 rounded-t-2xl">
-            <div>
-              <h2 className="text-xl font-semibold text-gray-900">Appointment Details</h2>
-              <p className="text-sm text-gray-500">
-                {selectedAppointment.date} at {selectedAppointment.time}
-              </p>
-            </div>
-            <button 
-              onClick={() => setShowModal(false)} 
-              className="text-gray-500 hover:text-gray-700 p-2 hover:bg-gray-100 rounded-full"
-            >
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <div className="p-6">
-            {/* Patient Info */}
-            <div className="flex items-start space-x-4 mb-6">
-              <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <span className="text-indigo-600 text-2xl font-semibold">
-                  {selectedAppointment.patientName?.charAt(0)?.toUpperCase()}
-                </span>
-              </div>
-              <div className="flex-1">
-                <h3 className="text-lg font-semibold text-gray-900">{selectedAppointment.patientName}</h3>
-                <p className="text-gray-500">{selectedAppointment.patientEmail}</p>
-                <p className="text-gray-500">{selectedAppointment.patientPhone}</p>
-              </div>
-              <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(selectedAppointment.status)}`}>
-                {selectedAppointment.status}
-              </span>
-            </div>
-
-            {/* Patient Details Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 p-4 bg-gray-50 rounded-lg">
-              <div>
-                <p className="text-xs text-gray-500 uppercase">Age</p>
-                <p className="font-medium text-gray-900">{selectedAppointment.age || 'N/A'} years</p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase">Gender</p>
-                <p className="font-medium text-gray-900">{selectedAppointment.gender || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase">Blood Group</p>
-                <p className="font-medium text-gray-900">{selectedAppointment.bloodGroup || 'N/A'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 uppercase">Appointment Type</p>
-                <p className="font-medium text-gray-900">{selectedAppointment.type}</p>
-              </div>
-            </div>
-
-            {/* Patient Notes */}
-            <div className="mb-6">
-              <h4 className="text-sm font-medium text-gray-700 mb-2">Patient's Concern</h4>
-              <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                <p className="text-gray-700">{selectedAppointment.notes || 'No specific concerns mentioned'}</p>
-              </div>
-            </div>
-
-            {/* Doctor's Notes */}
-            <div className="mb-6">
-              <h4 className="text-sm font-medium text-gray-700 mb-2">Doctor's Notes</h4>
-              <textarea
-                value={doctorNotes}
-                onChange={(e) => setDoctorNotes(e.target.value)}
-                rows={3}
-                placeholder="Add your observations and notes..."
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              />
-            </div>
-
-            {/* Prescription */}
-            <div className="mb-6">
-              <h4 className="text-sm font-medium text-gray-700 mb-2">Prescription</h4>
-              <textarea
-                value={prescription}
-                onChange={(e) => setPrescription(e.target.value)}
-                rows={4}
-                placeholder="Enter prescription details, medications, dosage..."
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex flex-wrap gap-3 pt-4 border-t border-gray-200">
-              <button
-                onClick={handleSaveNotes}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-              >
-                Save Notes
-              </button>
-              
-              {selectedAppointment.status === 'Pending' && (
-                <>
-                  <button
-                    onClick={() => handleStatusUpdate(selectedAppointment.id, 'Confirmed')}
-                    className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
-                  >
-                    Confirm Appointment
-                  </button>
-                  <button
-                    onClick={() => handleStatusUpdate(selectedAppointment.id, 'Cancelled')}
-                    className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
-                  >
-                    Cancel Appointment
-                  </button>
-                </>
-              )}
-              
-              {selectedAppointment.status === 'Confirmed' && (
-                <button
-                  onClick={() => handleStatusUpdate(selectedAppointment.id, 'Completed')}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                >
-                  Mark as Completed
-                </button>
-              )}
-
-              <button
-                onClick={handlePrintPrescription}
-                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center space-x-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                </svg>
-                <span>Print Prescription</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  toast.success('Prescription sent to patient via email');
-                }}
-                className="px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors flex items-center space-x-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
-                <span>Email to Patient</span>
-              </button>
-              
-              <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors ml-auto"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  // Appointment Modal has been inlined to prevent state re-render typing lag
 
   if (loading) {
     return (
@@ -606,7 +446,185 @@ const DoctorAppointments = () => {
       </div>
 
       {/* Appointment Detail Modal */}
-      {showModal && <AppointmentModal />}
+      {showModal && selectedAppointment && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-indigo-50 rounded-t-2xl">
+              <div>
+                <h2 className="text-xl font-semibold text-gray-900">Appointment Details</h2>
+                <p className="text-sm text-gray-500">
+                  {selectedAppointment.date} at {selectedAppointment.time}
+                </p>
+              </div>
+              <button 
+                onClick={() => setShowModal(false)} 
+                className="text-gray-500 hover:text-gray-700 p-2 hover:bg-gray-100 rounded-full"
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="p-6">
+              {/* Patient Info */}
+              <div className="flex items-start space-x-4 mb-6">
+                <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0">
+                  <span className="text-indigo-600 text-2xl font-semibold">
+                    {selectedAppointment.patientName?.charAt(0)?.toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-lg font-semibold text-gray-900">{selectedAppointment.patientName}</h3>
+                  <p className="text-gray-500">{selectedAppointment.patientEmail}</p>
+                  <p className="text-gray-500">{selectedAppointment.patientPhone}</p>
+                </div>
+                <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(selectedAppointment.status)}`}>
+                  {selectedAppointment.status}
+                </span>
+              </div>
+
+              {/* Patient Details Grid */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6 p-4 bg-gray-50 rounded-lg">
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Age</p>
+                  <p className="font-medium text-gray-900">{selectedAppointment.age || 'N/A'} years</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Gender</p>
+                  <p className="font-medium text-gray-900">{selectedAppointment.gender || 'N/A'}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Blood Group</p>
+                  <p className="font-medium text-gray-900">{selectedAppointment.bloodGroup || 'N/A'}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 uppercase">Appointment Type</p>
+                  <p className="font-medium text-gray-900">{selectedAppointment.type}</p>
+                </div>
+              </div>
+
+              {/* Patient Notes */}
+              <div className="mb-6">
+                <h4 className="text-sm font-medium text-gray-700 mb-2">Patient's Concern</h4>
+                <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                  <p className="text-gray-700">{selectedAppointment.notes || 'No specific concerns mentioned'}</p>
+                </div>
+              </div>
+
+              {/* Doctor's Notes */}
+              <div className="mb-6">
+                <h4 className="text-sm font-medium text-gray-700 mb-2">Doctor's Notes</h4>
+                <textarea
+                  value={doctorNotes}
+                  onChange={(e) => setDoctorNotes(e.target.value)}
+                  rows={3}
+                  placeholder="Add your observations and notes..."
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white shadow-sm"
+                />
+              </div>
+
+              {/* Prescription */}
+              <div className="mb-6">
+                <h4 className="text-sm font-medium text-gray-700 mb-2">Prescription</h4>
+                <textarea
+                  value={prescription}
+                  onChange={(e) => setPrescription(e.target.value)}
+                  rows={4}
+                  placeholder="Enter prescription details, medications, dosage..."
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white shadow-sm"
+                />
+              </div>
+
+              {/* Send Message Section */}
+              <div className="mb-6 border-t border-gray-100 pt-6">
+                <h4 className="text-sm font-semibold text-gray-800 mb-2 flex items-center gap-2">
+                  ✉️ Send Message to Patient
+                </h4>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={patientMessage}
+                    onChange={(e) => setPatientMessage(e.target.value)}
+                    placeholder="Type a message or notification for the patient..."
+                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm bg-white"
+                  />
+                  <button
+                    onClick={handleSendMessage}
+                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium transition-colors"
+                  >
+                    Send
+                  </button>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap gap-3 pt-4 border-t border-gray-200">
+                <button
+                  onClick={handleSaveNotes}
+                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+                >
+                  Save Notes
+                </button>
+                
+                {selectedAppointment.status === 'Pending' && (
+                  <>
+                    <button
+                      onClick={() => handleStatusUpdate(selectedAppointment.id, 'Confirmed')}
+                      className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                    >
+                      Confirm Appointment
+                    </button>
+                    <button
+                      onClick={() => handleStatusUpdate(selectedAppointment.id, 'Cancelled')}
+                      className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                    >
+                      Cancel Appointment
+                    </button>
+                  </>
+                )}
+                
+                {selectedAppointment.status === 'Confirmed' && (
+                  <button
+                    onClick={() => handleStatusUpdate(selectedAppointment.id, 'Completed')}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                  >
+                    Mark as Completed
+                  </button>
+                )}
+
+                <button
+                  onClick={handlePrintPrescription}
+                  className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center space-x-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                  </svg>
+                  <span>Print Prescription</span>
+                </button>
+
+                <button
+                  onClick={handleEmailToPatient}
+                  className="px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 transition-colors flex items-center space-x-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                  </svg>
+                  <span>Email copy to Patient</span>
+                </button>
+                
+                <button
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors ml-auto"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

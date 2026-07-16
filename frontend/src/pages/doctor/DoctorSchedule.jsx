@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { firestore } from '../../config/firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
+import { doctorAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 
 const DoctorSchedule = () => {
@@ -23,24 +22,20 @@ const DoctorSchedule = () => {
   const [blockReason, setBlockReason] = useState('');
 
   useEffect(() => {
-    if (user?.uid) {
+    if (user?.id) {
       fetchSchedule();
     }
-  }, [user?.uid]);
+  }, [user?.id]);
 
   const fetchSchedule = async () => {
     try {
-      const docRef = doc(firestore, 'approved_doctors', user.uid);
-      const docSnap = await getDoc(docRef);
-      
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-        if (data.scheduleData) {
-          setSchedule(data.scheduleData.schedule || schedule);
-          setConsultationDuration(data.scheduleData.consultationDuration || 30);
-          setBufferTime(data.scheduleData.bufferTime || 5);
-          setBlockedDates(data.scheduleData.blockedDates || []);
-        }
+      const response = await doctorAPI.getSchedule();
+      if (response.data && response.data.success) {
+        const { schedule: sched, consultationDuration: duration, bufferTime: buffer, blockedDates: blocked } = response.data.data;
+        if (sched) setSchedule(sched);
+        if (duration !== undefined) setConsultationDuration(duration);
+        if (buffer !== undefined) setBufferTime(buffer);
+        if (blocked) setBlockedDates(blocked);
       }
     } catch (error) {
       console.error('Error fetching schedule:', error);
@@ -64,16 +59,17 @@ const DoctorSchedule = () => {
   const handleSaveSchedule = async () => {
     try {
       setLoading(true);
-      const docRef = doc(firestore, 'approved_doctors', user.uid);
-      await updateDoc(docRef, {
-        scheduleData: {
-          schedule,
-          consultationDuration,
-          bufferTime,
-          blockedDates,
-        }
+      const response = await doctorAPI.updateSchedule({
+        schedule,
+        consultationDuration,
+        bufferTime,
+        blockedDates,
       });
-      toast.success('Schedule updated successfully');
+      if (response.data && response.data.success) {
+        toast.success('Schedule updated successfully');
+      } else {
+        toast.error(response.data?.message || 'Failed to update schedule');
+      }
     } catch (error) {
       console.error('Error saving schedule:', error);
       toast.error('Failed to update schedule');

@@ -46,11 +46,6 @@ const Register = () => {
 
     if (!formData.password) {
       newErrors.password = 'Password is required';
-    } else if (formData.password.length < 8) {
-      newErrors.password = 'Password must be at least 8 characters';
-    } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])/.test(formData.password)) {
-      newErrors.password =
-        'Password must contain uppercase, lowercase, and number';
     }
 
     if (formData.password !== formData.confirmPassword) {
@@ -226,9 +221,7 @@ const Register = () => {
               {errors.password && (
                 <p className="mt-1 text-sm text-red-500">{errors.password}</p>
               )}
-              <p className="mt-1 text-xs text-gray-500">
-                Must be 8+ characters with uppercase, lowercase, and number
-              </p>
+
             </div>
 
             {/* Confirm Password */}

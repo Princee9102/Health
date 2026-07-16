@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { signInWithEmailAndPassword, onAuthStateChanged } from 'firebase/auth';
-import { firebaseAuth, ADMIN_EMAIL } from '../../config/firebase';
+import { useAuth } from '../../context/AuthContext';
+import { ADMIN_EMAIL } from '../../config/firebase';
 import toast from 'react-hot-toast';
 
 const AdminLogin = () => {
@@ -11,18 +11,15 @@ const AdminLogin = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const { login, user } = useAuth();
 
   useEffect(() => {
     // Check if already logged in as admin
-    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
-      if (user && user.email === ADMIN_EMAIL) {
-        navigate('/admin/dashboard');
-      }
-      setCheckingAuth(false);
-    });
-
-    return () => unsubscribe();
-  }, [navigate]);
+    if (user && user.role === 'admin') {
+      navigate('/admin/dashboard');
+    }
+    setCheckingAuth(false);
+  }, [user, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,36 +33,18 @@ const AdminLogin = () => {
     setIsLoading(true);
 
     try {
-      await signInWithEmailAndPassword(firebaseAuth, email, password);
-      toast.success('Login successful! Redirecting...');
-      setTimeout(() => {
-        navigate('/admin/dashboard');
-      }, 1000);
+      const result = await login(email, password);
+      if (result.success) {
+        toast.success('Login successful! Redirecting...');
+        setTimeout(() => {
+          navigate('/admin/dashboard');
+        }, 1000);
+      } else {
+        toast.error(result.error || 'Login failed. Please check your credentials.');
+      }
     } catch (error) {
       console.error('Login error:', error);
-      
-      let errorMessage = 'Login failed. Please try again.';
-      switch (error.code) {
-        case 'auth/user-not-found':
-          errorMessage = 'Admin account not found. Please contact system administrator.';
-          break;
-        case 'auth/wrong-password':
-          errorMessage = 'Incorrect password. Please try again.';
-          break;
-        case 'auth/invalid-email':
-          errorMessage = 'Please enter a valid email address.';
-          break;
-        case 'auth/too-many-requests':
-          errorMessage = 'Too many failed attempts. Please try again later.';
-          break;
-        case 'auth/invalid-credential':
-          errorMessage = 'Invalid credentials. Please check your email and password.';
-          break;
-        default:
-          errorMessage = error.message || errorMessage;
-      }
-      
-      toast.error(errorMessage);
+      toast.error('Login failed. Please try again.');
     } finally {
       setIsLoading(false);
     }

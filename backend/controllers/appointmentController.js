@@ -1,35 +1,62 @@
 const { v4: uuidv4 } = require('uuid');
-const googleSheetsService = require('../services/googleSheetsService');
-const { getDemoUsers } = require('./authController');
+const db = require('../config/db');
 
-const APPOINTMENTS_SHEET = 'Appointments';
-const DOCTORS_SHEET = 'Doctors';
+// Map SQL row to standard format expected by frontend React client
+const formatAppointment = (row) => ({
+  AppointmentID: row.id,
+  PatientID: row.patient_id,
+  PatientName: row.patient_name || 'Patient',
+  Email: row.email || '',
+  Phone: row.phone || '',
+  DoctorID: row.doctor_id,
+  DoctorName: row.doctor_name || 'Doctor',
+  Department: row.department || '',
+  Date: typeof row.date === 'string' ? row.date : row.date.toISOString().split('T')[0],
+  TimeSlot: row.time_slot,
+  Status: row.status,
+  Notes: row.notes || '',
+  Prescription: row.prescription || '',
+  DoctorNotes: row.doctor_notes || '',
+  CreatedAt: row.created_at,
+  UpdatedAt: row.updated_at,
+});
 
-// In-memory appointment storage for demo mode (shared across controllers)
-const demoAppointments = [];
-
-// Export for other controllers to access
-exports.getDemoAppointments = () => demoAppointments;
-
-// Get all appointments for a user
+// Get all appointments for a user (patient)
 exports.getUserAppointments = async (req, res) => {
   try {
     const userId = req.user.userId;
 
-    let appointments = await googleSheetsService.findRows(APPOINTMENTS_SHEET, {
-      PatientID: userId,
-    });
+    const queryText = `
+      SELECT 
+        a.id, 
+        a.patient_id, 
+        u.name as patient_name,
+        u.email as email,
+        u.phone as phone,
+        a.doctor_id, 
+        d.name as doctor_name,
+        d.department as department,
+        a.date, 
+        a.time_slot, 
+        a.status, 
+        a.notes, 
+        a.prescription,
+        a.doctor_notes,
+        a.created_at, 
+        a.updated_at
+      FROM appointments a
+      JOIN users u ON a.patient_id = u.id
+      JOIN doctors d ON a.doctor_id = d.id
+      WHERE a.patient_id = $1
+      ORDER BY a.date DESC, a.time_slot DESC
+    `;
 
-    // Also check demo appointments
-    const demoUserAppointments = demoAppointments.filter(apt => apt.PatientID === userId);
-    appointments = [...appointments, ...demoUserAppointments];
-
-    // Sort by date (most recent first)
-    appointments.sort((a, b) => new Date(b.Date) - new Date(a.Date));
+    const appointmentsRes = await db.query(queryText, [userId]);
+    const formatted = appointmentsRes.rows.map(formatAppointment);
 
     res.json({
       success: true,
-      data: appointments,
+      data: formatted,
     });
   } catch (error) {
     console.error('Get appointments error:', error);
@@ -41,10 +68,17 @@ exports.getUserAppointments = async (req, res) => {
   }
 };
 
-// Get available time slots for a doctor on a specific date
+// Get available slots for a doctor on a specific date
 exports.getAvailableSlots = async (req, res) => {
   try {
     const { doctorId, date } = req.query;
+
+    if (!doctorId || !date) {
+      return res.status(400).json({
+        success: false,
+        message: 'Doctor ID and Date are required parameters',
+      });
+    }
 
     // Define all possible time slots
     const allSlots = [
@@ -53,18 +87,14 @@ exports.getAvailableSlots = async (req, res) => {
       '16:30', '17:00',
     ];
 
-    // Get existing appointments for this doctor on this date
-    let existingAppointments = await googleSheetsService.getSheetData(APPOINTMENTS_SHEET);
-    existingAppointments = [...existingAppointments, ...demoAppointments];
+    // Query booked slots on PostgreSQL
+    const bookedSlotsRes = await db.query(
+      `SELECT time_slot FROM appointments 
+       WHERE doctor_id = $1 AND date = $2 AND status != 'Cancelled'`,
+      [doctorId, date]
+    );
 
-    const bookedSlots = existingAppointments
-      .filter(
-        (apt) =>
-          apt.DoctorID === doctorId &&
-          apt.Date === date &&
-          apt.Status !== 'Cancelled'
-      )
-      .map((apt) => apt.TimeSlot);
+    const bookedSlots = bookedSlotsRes.rows.map((row) => row.time_slot);
 
     // Filter out booked slots
     const availableSlots = allSlots.filter((slot) => !bookedSlots.includes(slot));
@@ -94,65 +124,52 @@ exports.createAppointment = async (req, res) => {
     const { doctorId, date, timeSlot, notes } = req.body;
     const userId = req.user.userId;
 
-    // Get doctor details
-    const doctors = await googleSheetsService.findRows(DOCTORS_SHEET, {
-      DoctorID: doctorId,
-    });
-
-    if (doctors.length === 0) {
+    // Check if doctor exists in doctors table
+    const doctorRes = await db.query('SELECT * FROM doctors WHERE id = $1', [doctorId]);
+    if (doctorRes.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Doctor not found',
       });
     }
+    const doctor = doctorRes.rows[0];
 
-    const doctor = doctors[0];
-
-    // Check if slot is still available
-    let existingAppointments = await googleSheetsService.getSheetData(APPOINTMENTS_SHEET);
-    existingAppointments = [...existingAppointments, ...demoAppointments];
-
-    const isSlotTaken = existingAppointments.some(
-      (apt) =>
-        apt.DoctorID === doctorId &&
-        apt.Date === date &&
-        apt.TimeSlot === timeSlot &&
-        apt.Status !== 'Cancelled'
+    // Check if slot is taken
+    const slotCheck = await db.query(
+      `SELECT id FROM appointments 
+       WHERE doctor_id = $1 AND date = $2 AND time_slot = $3 AND status != 'Cancelled'`,
+      [doctorId, date, timeSlot]
     );
 
-    if (isSlotTaken) {
+    if (slotCheck.rows.length > 0) {
       return res.status(409).json({
         success: false,
         message: 'This time slot is no longer available',
       });
     }
 
-    // Get user details
-    let users = await googleSheetsService.findRows('Users', {
-      UserID: userId,
-    });
+    const appointmentId = uuidv4();
 
-    // Check demo users
-    if (users.length === 0) {
-      const demoUsers = getDemoUsers();
-      const demoUser = demoUsers.find(u => u.UserID === userId);
-      if (demoUser) {
-        users = [demoUser];
-      }
-    }
+    // Insert appointment
+    await db.query(
+      `INSERT INTO appointments (id, patient_id, doctor_id, date, time_slot, status, notes) 
+       VALUES ($1, $2, $3, $4, $5, 'Scheduled', $6)`,
+      [appointmentId, userId, doctorId, date, timeSlot, notes || '']
+    );
 
-    const user = users[0] || { Name: 'Demo User', Email: req.user.email, Phone: '' };
+    // Fetch user details for socket payload
+    const userRes = await db.query('SELECT name, email, phone FROM users WHERE id = $1', [userId]);
+    const user = userRes.rows[0] || { name: 'Patient', email: req.user.email, phone: '' };
 
-    // Create appointment object
     const newAppointment = {
-      AppointmentID: uuidv4(),
+      AppointmentID: appointmentId,
       PatientID: userId,
-      PatientName: user.Name,
-      Email: user.Email,
-      Phone: user.Phone,
+      PatientName: user.name,
+      Email: user.email,
+      Phone: user.phone,
       DoctorID: doctorId,
-      DoctorName: doctor.Name,
-      Department: doctor.Department,
+      DoctorName: doctor.name,
+      Department: doctor.department,
       Date: date,
       TimeSlot: timeSlot,
       Status: 'Scheduled',
@@ -161,19 +178,12 @@ exports.createAppointment = async (req, res) => {
       UpdatedAt: new Date().toISOString(),
     };
 
-    // Save to Google Sheets or demo storage
-    try {
-      await googleSheetsService.appendRow(APPOINTMENTS_SHEET, newAppointment);
-    } catch (err) {
-      demoAppointments.push(newAppointment);
-    }
-
-    // Emit socket event for real-time update
+    // Emit socket event
     const io = req.app.get('io');
     if (io) {
       io.emit('appointmentCreated', {
         appointment: newAppointment,
-        message: `New appointment booked with Dr. ${doctor.Name}`,
+        message: `New appointment booked with Dr. ${doctor.name}`,
       });
     }
 
@@ -200,53 +210,35 @@ exports.updateAppointment = async (req, res) => {
     const userId = req.user.userId;
 
     // Find the appointment
-    let appointments = await googleSheetsService.findRows(APPOINTMENTS_SHEET, {
-      AppointmentID: appointmentId,
-    });
-
-    // Check demo appointments
-    if (appointments.length === 0) {
-      const demoApt = demoAppointments.find(apt => apt.AppointmentID === appointmentId);
-      if (demoApt) {
-        appointments = [demoApt];
-      }
-    }
-
-    if (appointments.length === 0) {
+    const aptRes = await db.query('SELECT * FROM appointments WHERE id = $1', [appointmentId]);
+    if (aptRes.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Appointment not found',
       });
     }
-
-    const appointment = appointments[0];
+    const appointment = aptRes.rows[0];
 
     // Verify ownership
-    if (appointment.PatientID !== userId) {
+    if (appointment.patient_id !== userId) {
       return res.status(403).json({
         success: false,
         message: 'You are not authorized to modify this appointment',
       });
     }
 
-    // Check if new slot is available (if changing date/time)
+    const newDate = date || appointment.date;
+    const newTimeSlot = timeSlot || appointment.time_slot;
+
+    // Check if new slot is taken
     if (date || timeSlot) {
-      const newDate = date || appointment.Date;
-      const newTimeSlot = timeSlot || appointment.TimeSlot;
-
-      let existingAppointments = await googleSheetsService.getSheetData(APPOINTMENTS_SHEET);
-      existingAppointments = [...existingAppointments, ...demoAppointments];
-
-      const isSlotTaken = existingAppointments.some(
-        (apt) =>
-          apt.AppointmentID !== appointmentId &&
-          apt.DoctorID === appointment.DoctorID &&
-          apt.Date === newDate &&
-          apt.TimeSlot === newTimeSlot &&
-          apt.Status !== 'Cancelled'
+      const slotCheck = await db.query(
+        `SELECT id FROM appointments 
+         WHERE id != $1 AND doctor_id = $2 AND date = $3 AND time_slot = $4 AND status != 'Cancelled'`,
+        [appointmentId, appointment.doctor_id, newDate, newTimeSlot]
       );
 
-      if (isSlotTaken) {
+      if (slotCheck.rows.length > 0) {
         return res.status(409).json({
           success: false,
           message: 'This time slot is not available',
@@ -254,30 +246,23 @@ exports.updateAppointment = async (req, res) => {
       }
     }
 
-    // Prepare update data
+    const mergedNotes = notes !== undefined ? notes : appointment.notes;
+
+    // Update appointment
+    await db.query(
+      `UPDATE appointments 
+       SET date = $1, time_slot = $2, notes = $3, status = 'Rescheduled', updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4`,
+      [newDate, newTimeSlot, mergedNotes, appointmentId]
+    );
+
     const updateData = {
-      Date: date || appointment.Date,
-      TimeSlot: timeSlot || appointment.TimeSlot,
-      Notes: notes !== undefined ? notes : appointment.Notes,
+      Date: newDate,
+      TimeSlot: newTimeSlot,
+      Notes: mergedNotes,
       Status: 'Rescheduled',
       UpdatedAt: new Date().toISOString(),
     };
-
-    // Update in Google Sheets or demo storage
-    try {
-      await googleSheetsService.updateRow(
-        APPOINTMENTS_SHEET,
-        'AppointmentID',
-        appointmentId,
-        updateData
-      );
-    } catch (err) {
-      // Update demo appointment
-      const demoIndex = demoAppointments.findIndex(apt => apt.AppointmentID === appointmentId);
-      if (demoIndex !== -1) {
-        demoAppointments[demoIndex] = { ...demoAppointments[demoIndex], ...updateData };
-      }
-    }
 
     // Emit socket event
     const io = req.app.get('io');
@@ -312,64 +297,39 @@ exports.cancelAppointment = async (req, res) => {
     const userId = req.user.userId;
 
     // Find the appointment
-    let appointments = await googleSheetsService.findRows(APPOINTMENTS_SHEET, {
-      AppointmentID: appointmentId,
-    });
-
-    // Check demo appointments
-    if (appointments.length === 0) {
-      const demoApt = demoAppointments.find(apt => apt.AppointmentID === appointmentId);
-      if (demoApt) {
-        appointments = [demoApt];
-      }
-    }
-
-    if (appointments.length === 0) {
+    const aptRes = await db.query('SELECT * FROM appointments WHERE id = $1', [appointmentId]);
+    if (aptRes.rows.length === 0) {
       return res.status(404).json({
         success: false,
         message: 'Appointment not found',
       });
     }
-
-    const appointment = appointments[0];
+    const appointment = aptRes.rows[0];
 
     // Verify ownership
-    if (appointment.PatientID !== userId) {
+    if (appointment.patient_id !== userId) {
       return res.status(403).json({
         success: false,
         message: 'You are not authorized to cancel this appointment',
       });
     }
 
-    // Check if already cancelled
-    if (appointment.Status === 'Cancelled') {
+    if (appointment.status === 'Cancelled') {
       return res.status(400).json({
         success: false,
         message: 'Appointment is already cancelled',
       });
     }
 
-    // Update status to cancelled
-    const updateData = {
-      Status: 'Cancelled',
-      Notes: reason ? `${appointment.Notes} | Cancellation reason: ${reason}` : appointment.Notes,
-      UpdatedAt: new Date().toISOString(),
-    };
+    const mergedNotes = reason ? `${appointment.notes} | Cancellation reason: ${reason}` : appointment.notes;
 
-    try {
-      await googleSheetsService.updateRow(
-        APPOINTMENTS_SHEET,
-        'AppointmentID',
-        appointmentId,
-        updateData
-      );
-    } catch (err) {
-      // Update demo appointment
-      const demoIndex = demoAppointments.findIndex(apt => apt.AppointmentID === appointmentId);
-      if (demoIndex !== -1) {
-        demoAppointments[demoIndex] = { ...demoAppointments[demoIndex], ...updateData };
-      }
-    }
+    // Cancel appointment
+    await db.query(
+      `UPDATE appointments 
+       SET status = 'Cancelled', notes = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [mergedNotes, appointmentId]
+    );
 
     // Emit socket event
     const io = req.app.get('io');
@@ -397,15 +357,36 @@ exports.cancelAppointment = async (req, res) => {
 // Get all appointments (admin only)
 exports.getAllAppointments = async (req, res) => {
   try {
-    let appointments = await googleSheetsService.getSheetData(APPOINTMENTS_SHEET);
-    appointments = [...appointments, ...demoAppointments];
+    const queryText = `
+      SELECT 
+        a.id, 
+        a.patient_id, 
+        u.name as patient_name,
+        u.email as email,
+        u.phone as phone,
+        a.doctor_id, 
+        d.name as doctor_name,
+        d.department as department,
+        a.date, 
+        a.time_slot, 
+        a.status, 
+        a.notes, 
+        a.prescription,
+        a.doctor_notes,
+        a.created_at, 
+        a.updated_at
+      FROM appointments a
+      JOIN users u ON a.patient_id = u.id
+      JOIN doctors d ON a.doctor_id = d.id
+      ORDER BY a.date DESC, a.time_slot DESC
+    `;
 
-    // Sort by date
-    appointments.sort((a, b) => new Date(b.Date) - new Date(a.Date));
+    const appointmentsRes = await db.query(queryText);
+    const formatted = appointmentsRes.rows.map(formatAppointment);
 
     res.json({
       success: true,
-      data: appointments,
+      data: formatted,
     });
   } catch (error) {
     console.error('Get all appointments error:', error);

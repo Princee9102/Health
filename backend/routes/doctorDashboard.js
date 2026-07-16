@@ -3,8 +3,9 @@ const router = express.Router();
 const doctorDashboardController = require('../controllers/doctorDashboardController');
 const { authenticate, authorizeDoctor } = require('../middleware/auth');
 
-// Doctor Authentication (public route - no auth required)
+// Doctor Authentication (public routes)
 router.post('/auth/doctor/login', doctorDashboardController.doctorLogin);
+router.post('/auth/doctor/register', doctorDashboardController.doctorRegister);
 
 // Dashboard (protected routes)
 router.get('/doctor/dashboard/stats', authenticate, authorizeDoctor, doctorDashboardController.getDashboardStats);
@@ -13,6 +14,7 @@ router.get('/doctor/appointments/today', authenticate, authorizeDoctor, doctorDa
 // Appointments (protected routes)
 router.get('/doctor/appointments', authenticate, authorizeDoctor, doctorDashboardController.getAppointments);
 router.put('/doctor/appointments/:appointmentId/status', authenticate, authorizeDoctor, doctorDashboardController.updateAppointmentStatus);
+router.put('/doctor/appointments/:appointmentId/notes', authenticate, authorizeDoctor, doctorDashboardController.updateAppointmentNotes);
 
 // Schedule (protected routes)
 router.get('/doctor/schedule', authenticate, authorizeDoctor, doctorDashboardController.getSchedule);

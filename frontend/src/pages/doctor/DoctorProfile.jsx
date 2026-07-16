@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { firestore } from '../../config/firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doctorAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 
 const DoctorProfile = () => {
@@ -20,19 +19,13 @@ const DoctorProfile = () => {
     address: '',
   });
 
-  useEffect(() => {
-    if (user?.uid) {
-      fetchProfile();
-    }
-  }, [user?.uid]);
 
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
-      const docRef = doc(firestore, 'approved_doctors', user.uid);
-      const docSnap = await getDoc(docRef);
-      
-      if (docSnap.exists()) {
-        const data = docSnap.data();
+      setLoading(true);
+      const response = await doctorAPI.getProfile();
+      if (response.data && response.data.success) {
+        const data = response.data.data;
         setProfile({
           name: data.name || '',
           email: data.email || '',
@@ -46,9 +39,8 @@ const DoctorProfile = () => {
           address: data.address || '',
         });
       } else {
-        // Use default values from auth user or empty values for new doctors
         setProfile({
-          name: user?.displayName || '',
+          name: user?.name || '',
           email: user?.email || '',
           phone: '',
           specialization: '',
@@ -62,9 +54,8 @@ const DoctorProfile = () => {
       }
     } catch (error) {
       console.error('Error fetching profile:', error);
-      // Use default values
       setProfile({
-        name: user?.displayName || '',
+        name: user?.name || '',
         email: user?.email || '',
         phone: '',
         specialization: '',
@@ -75,8 +66,16 @@ const DoctorProfile = () => {
         languages: [],
         address: '',
       });
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchProfile();
+    }
+  }, [user?.id, fetchProfile]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -96,9 +95,12 @@ const DoctorProfile = () => {
     e.preventDefault();
     try {
       setLoading(true);
-      const docRef = doc(firestore, 'approved_doctors', user.uid);
-      await updateDoc(docRef, profile);
-      toast.success('Profile updated successfully');
+      const response = await doctorAPI.updateProfile(profile);
+      if (response.data && response.data.success) {
+        toast.success('Profile updated successfully');
+      } else {
+        toast.error(response.data?.message || 'Failed to update profile');
+      }
     } catch (error) {
       console.error('Error updating profile:', error);
       toast.error('Failed to update profile');

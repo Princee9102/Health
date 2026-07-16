@@ -3,8 +3,7 @@ import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import { format, addDays, isWeekend } from 'date-fns';
 import toast from 'react-hot-toast';
-import { firestore } from '../../config/firebase';
-import { collection, getDocs, addDoc, query, where, serverTimestamp } from 'firebase/firestore';
+import { doctorsAPI, appointmentsAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
 const BookingForm = ({ onSuccess }) => {
@@ -27,7 +26,7 @@ const BookingForm = ({ onSuccess }) => {
 
   // Fetch departments on mount
   useEffect(() => {
-    fetchDoctorsFromFirestore();
+    fetchDoctors();
   }, []);
 
   // Filter doctors when department changes
@@ -50,23 +49,11 @@ const BookingForm = ({ onSuccess }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.doctorId, formData.date]);
 
-  const fetchDoctorsFromFirestore = async () => {
+  const fetchDoctors = async () => {
     try {
       setDepartmentsLoading(true);
-      const approvedDoctorsRef = collection(firestore, 'approved_doctors');
-      const snapshot = await getDocs(approvedDoctorsRef);
-      
-      const doctorsList = snapshot.docs.map(doc => {
-        const data = doc.data();
-        return {
-          DoctorID: doc.id,
-          Name: data.name || 'Unknown',
-          Specialization: data.specialization || 'General Practice',
-          Department: data.specialization || 'General Medicine',
-          Email: data.email,
-          Phone: data.phone,
-        };
-      });
+      const response = await doctorsAPI.getAll();
+      const doctorsList = response.data.data;
       
       setAllDoctors(doctorsList);
       
@@ -85,26 +72,8 @@ const BookingForm = ({ onSuccess }) => {
     setSlotsLoading(true);
     try {
       const dateStr = format(formData.date, 'yyyy-MM-dd');
-      
-      // Generate all possible time slots (9:00 AM to 5:00 PM, 30-minute intervals)
-      const allSlots = [
-        '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-        '12:00', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00'
-      ];
-      
-      // Check existing appointments for this doctor on this date
-      const appointmentsRef = collection(firestore, 'appointments');
-      const q = query(
-        appointmentsRef, 
-        where('doctorId', '==', formData.doctorId),
-        where('date', '==', dateStr)
-      );
-      const snapshot = await getDocs(q);
-      
-      const bookedSlots = snapshot.docs.map(doc => doc.data().timeSlot);
-      const available = allSlots.filter(slot => !bookedSlots.includes(slot));
-      
-      setAvailableSlots(available);
+      const response = await appointmentsAPI.getAvailableSlots(formData.doctorId, dateStr);
+      setAvailableSlots(response.data.data.availableSlots);
     } catch (error) {
       // If query fails, show all slots
       setAvailableSlots([
@@ -158,24 +127,14 @@ const BookingForm = ({ onSuccess }) => {
 
     setLoading(true);
     try {
-      const selectedDoc = doctors.find(d => d.DoctorID === formData.doctorId);
-      
       const appointmentData = {
         doctorId: formData.doctorId,
-        doctorName: selectedDoc?.Name || 'Unknown Doctor',
-        doctorSpecialization: selectedDoc?.Specialization || '',
         date: format(formData.date, 'yyyy-MM-dd'),
         timeSlot: formData.timeSlot,
         notes: formData.notes || '',
-        patientId: user.uid,
-        patientName: user.name || user.displayName || 'Patient',
-        patientEmail: user.email,
-        status: 'scheduled',
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
       };
 
-      await addDoc(collection(firestore, 'appointments'), appointmentData);
+      await appointmentsAPI.create(appointmentData);
       toast.success('Appointment booked successfully!');
 
       // Reset form
@@ -189,7 +148,8 @@ const BookingForm = ({ onSuccess }) => {
 
       if (onSuccess) onSuccess();
     } catch (error) {
-      toast.error('Failed to book appointment. Please try again.');
+      const msg = error.response?.data?.message || 'Failed to book appointment. Please try again.';
+      toast.error(msg);
       console.error(error);
     } finally {
       setLoading(false);

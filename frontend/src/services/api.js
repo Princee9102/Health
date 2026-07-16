@@ -70,6 +70,8 @@ export const doctorAPI = {
   getAppointments: (params) => api.get('/doctor/appointments', { params }),
   updateAppointmentStatus: (appointmentId, status) => 
     api.put(`/doctor/appointments/${appointmentId}/status`, { status }),
+  updateAppointmentNotes: (appointmentId, prescription, doctorNotes) => 
+    api.put(`/doctor/appointments/${appointmentId}/notes`, { prescription, doctorNotes }),
   
   // Schedule
   getSchedule: () => api.get('/doctor/schedule'),
@@ -95,6 +97,20 @@ export const appointmentsAPI = {
     api.put(`/appointments/${appointmentId}`, updateData),
   cancel: (appointmentId, reason) =>
     api.delete(`/appointments/${appointmentId}`, { data: { reason } }),
+};
+
+// Admin API calls
+export const adminAPI = {
+  getPending: () => api.get('/admin/pending'),
+  approve: (doctorId) => api.post(`/admin/approve/${doctorId}`),
+  reject: (doctorId, reason) => api.post(`/admin/reject/${doctorId}`, { reason }),
+  getStats: () => api.get('/admin/stats'),
+};
+
+// Messages API calls
+export const messagesAPI = {
+  send: (recipientId, message) => api.post('/messages', { recipientId, message }),
+  get: () => api.get('/messages'),
 };
 
 export default api;

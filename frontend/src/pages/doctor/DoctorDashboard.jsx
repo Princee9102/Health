@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { firestore } from '../../config/firebase';
-import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doctorAPI } from '../../services/api';
 import toast from 'react-hot-toast';
-import { format } from 'date-fns';
 
 const DoctorDashboard = () => {
   const { user } = useAuth();
@@ -14,11 +12,13 @@ const DoctorDashboard = () => {
     pendingAppointments: 0,
     completedAppointments: 0,
     totalPatients: 0,
+    totalEarnings: 0,
   });
   const [todayAppointments, setTodayAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [scheduleData, setScheduleData] = useState(null);
 
   useEffect(() => {
     fetchDashboardData();
@@ -28,38 +28,21 @@ const DoctorDashboard = () => {
     try {
       setLoading(true);
       
-      // Fetch appointments for this doctor from Firestore
-      const appointmentsRef = collection(firestore, 'appointments');
-      const q = query(appointmentsRef, where('doctorId', '==', user?.uid));
-      const snapshot = await getDocs(q);
+      const [statsRes, todayAptsRes, scheduleRes] = await Promise.all([
+        doctorAPI.getDashboardStats(),
+        doctorAPI.getTodayAppointments(),
+        doctorAPI.getSchedule()
+      ]);
       
-      const allAppointments = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      setStats(statsRes.data.data);
+      setScheduleData(scheduleRes.data.data);
       
-      const today = format(new Date(), 'yyyy-MM-dd');
-      const todayApts = allAppointments.filter(apt => apt.date === today);
-      const pendingApts = allAppointments.filter(apt => apt.status === 'scheduled');
-      const completedApts = allAppointments.filter(apt => apt.status === 'completed');
-      
-      // Get unique patients
-      const uniquePatients = new Set(allAppointments.map(apt => apt.patientId));
-      
-      setStats({
-        todayAppointments: todayApts.length,
-        pendingAppointments: pendingApts.length,
-        completedAppointments: completedApts.length,
-        totalPatients: uniquePatients.size,
-      });
-      
-      // Format today's appointments for display
-      const formattedTodayApts = todayApts.map(apt => ({
+      const formattedTodayApts = todayAptsRes.data.data.map(apt => ({
         id: apt.id,
         patientName: apt.patientName || 'Patient',
-        time: apt.timeSlot,
-        status: apt.status?.charAt(0).toUpperCase() + apt.status?.slice(1) || 'Scheduled',
-        type: 'Consultation',
+        time: apt.time,
+        status: apt.status,
+        type: apt.type || 'Consultation',
         notes: apt.notes
       }));
       
@@ -67,12 +50,12 @@ const DoctorDashboard = () => {
       setNotifications([]);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
-      // For new doctors, show empty/real data instead of demo data
       setStats({
         todayAppointments: 0,
         pendingAppointments: 0,
         completedAppointments: 0,
         totalPatients: 0,
+        totalEarnings: 0,
       });
       setTodayAppointments([]);
       setNotifications([]);
@@ -81,13 +64,42 @@ const DoctorDashboard = () => {
     }
   };
 
+  const handleToggleDay = async (dayName) => {
+    if (!scheduleData) return;
+    
+    try {
+      const updatedSchedule = {
+        ...scheduleData.schedule,
+        [dayName]: {
+          ...scheduleData.schedule[dayName],
+          enabled: !scheduleData.schedule[dayName].enabled
+        }
+      };
+      
+      const newScheduleData = {
+        ...scheduleData,
+        schedule: updatedSchedule
+      };
+      
+      setScheduleData(newScheduleData);
+      
+      await doctorAPI.updateSchedule({
+        schedule: updatedSchedule,
+        consultationDuration: scheduleData.consultationDuration,
+        bufferTime: scheduleData.bufferTime
+      });
+      
+      toast.success(`${dayName.charAt(0).toUpperCase() + dayName.slice(1)} availability updated`);
+    } catch (error) {
+      console.error('Error toggling day:', error);
+      toast.error('Failed to update availability');
+      fetchDashboardData();
+    }
+  };
+
   const handleStatusUpdate = async (appointmentId, status) => {
     try {
-      const appointmentRef = doc(firestore, 'appointments', appointmentId);
-      await updateDoc(appointmentRef, {
-        status: status.toLowerCase(),
-        updatedAt: serverTimestamp()
-      });
+      await doctorAPI.updateAppointmentStatus(appointmentId, status);
       toast.success(`Appointment ${status.toLowerCase()}`);
       fetchDashboardData();
     } catch (error) {
@@ -228,7 +240,7 @@ const DoctorDashboard = () => {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
           <StatCard
             title="Today's Appointments"
             value={stats.todayAppointments}
@@ -274,6 +286,18 @@ const DoctorDashboard = () => {
             icon={
               <svg className="w-6 h-6 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+            }
+          />
+          <StatCard
+            title="Total Earnings"
+            value={`₹${stats.totalEarnings?.toLocaleString('en-IN') || '0'}`}
+            subtitle="Completed consultations"
+            color="border-teal-500"
+            link="/doctor/appointments?status=completed"
+            icon={
+              <svg className="w-6 h-6 text-teal-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             }
           />
@@ -439,6 +463,38 @@ const DoctorDashboard = () => {
                   <span className="font-medium text-indigo-600">30 mins</span>
                 </div>
               </div>
+            </div>
+
+            {/* Quick Availability Switch Panel */}
+            <div className="bg-white rounded-xl shadow-md p-6">
+              <h2 className="text-lg font-semibold text-gray-900 mb-2">Availability Settings</h2>
+              <p className="text-xs text-gray-500 mb-4">Quickly toggle your active days</p>
+              {scheduleData?.schedule ? (
+                <div className="space-y-3">
+                  {Object.keys(scheduleData.schedule).map((day) => {
+                    const isEnabled = scheduleData.schedule[day].enabled;
+                    return (
+                      <div key={day} className="flex items-center justify-between text-sm py-1 border-b border-gray-50">
+                        <span className="capitalize text-gray-700 font-medium">{day}</span>
+                        <button
+                          onClick={() => handleToggleDay(day)}
+                          className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                            isEnabled ? 'bg-indigo-600' : 'bg-gray-200'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                              isEnabled ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-center text-sm text-gray-500 py-4">Loading settings...</div>
+              )}
             </div>
           </div>
         </div>
