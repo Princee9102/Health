@@ -32,3 +32,4 @@ Thumbs.db
 backend/credentials.json
 *.json.key
 *-credentials.json
+backend/firebaseServiceAccountKey.json

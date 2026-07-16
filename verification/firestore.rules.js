@@ -57,7 +57,32 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       
       // Only admin can create, update, or delete
-      allow create, update, delete: if isAdmin();
+      // Also allow doctors to update their own profile
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isOwner(doctorId);
+    }
+    
+    // appointments collection rules
+    // - Patients can create appointments
+    // - Patients can read/cancel their own appointments
+    // - Doctors can read/update appointments assigned to them
+    match /appointments/{appointmentId} {
+      // Allow authenticated users to create appointments
+      allow create: if isAuthenticated() 
+                    && request.resource.data.patientId == request.auth.uid;
+      
+      // Allow read if user is the patient or the doctor
+      allow read: if isAuthenticated() 
+                  && (resource.data.patientId == request.auth.uid 
+                      || resource.data.doctorId == request.auth.uid);
+      
+      // Allow update if user is the patient (cancel) or doctor (status/notes)
+      allow update: if isAuthenticated() 
+                    && (resource.data.patientId == request.auth.uid 
+                        || resource.data.doctorId == request.auth.uid);
+      
+      // Only admin can delete
+      allow delete: if isAdmin();
     }
     
     // rejected_doctors collection rules (for audit trail)

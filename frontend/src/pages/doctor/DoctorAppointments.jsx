@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { doctorAPI } from '../../services/api';
+import { firestore } from '../../config/firebase';
+import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 
 const DoctorAppointments = () => {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -16,26 +19,29 @@ const DoctorAppointments = () => {
   const [doctorNotes, setDoctorNotes] = useState('');
 
   const fetchAppointments = useCallback(async () => {
+    if (!user?.uid) return;
+    
     try {
       setLoading(true);
-      const response = await doctorAPI.getAppointments({ status: filter, date: selectedDate });
-      setAppointments(response.data.data || []);
+      const appointmentsRef = collection(firestore, 'appointments');
+      const q = query(appointmentsRef, where('doctorId', '==', user.uid));
+      const snapshot = await getDocs(q);
+      
+      const appointmentsList = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        status: doc.data().status?.charAt(0).toUpperCase() + doc.data().status?.slice(1) || 'Scheduled'
+      }));
+      
+      setAppointments(appointmentsList);
     } catch (error) {
       console.error('Error fetching appointments:', error);
-      // Demo data for development - use current date
-      const today = new Date().toISOString().split('T')[0];
-      const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
-      setAppointments([
-        { id: '1', patientName: 'John Doe', patientEmail: 'john@example.com', patientPhone: '123-456-7890', date: today, time: '09:00 AM', status: 'Pending', type: 'General Checkup', notes: 'First visit', age: 35, gender: 'Male', bloodGroup: 'O+' },
-        { id: '2', patientName: 'Jane Smith', patientEmail: 'jane@example.com', patientPhone: '987-654-3210', date: today, time: '10:00 AM', status: 'Confirmed', type: 'Follow-up', notes: 'Blood pressure check', age: 28, gender: 'Female', bloodGroup: 'A+' },
-        { id: '3', patientName: 'Bob Wilson', patientEmail: 'bob@example.com', patientPhone: '555-123-4567', date: today, time: '11:00 AM', status: 'Completed', type: 'Consultation', notes: 'Regular checkup', age: 45, gender: 'Male', bloodGroup: 'B-' },
-        { id: '4', patientName: 'Alice Brown', patientEmail: 'alice@example.com', patientPhone: '555-987-6543', date: tomorrow, time: '02:00 PM', status: 'Pending', type: 'General Checkup', notes: 'Recurring headaches', age: 32, gender: 'Female', bloodGroup: 'AB+' },
-        { id: '5', patientName: 'Charlie Davis', patientEmail: 'charlie@example.com', patientPhone: '555-111-2222', date: tomorrow, time: '03:30 PM', status: 'Confirmed', type: 'Follow-up', notes: 'Post-surgery checkup', age: 55, gender: 'Male', bloodGroup: 'O-' },
-      ]);
+      // Show empty state for new doctors
+      setAppointments([]);
     } finally {
       setLoading(false);
     }
-  }, [filter, selectedDate]);
+  }, [user?.uid]);
 
   useEffect(() => {
     fetchAppointments();
@@ -43,17 +49,16 @@ const DoctorAppointments = () => {
 
   const handleStatusUpdate = async (appointmentId, newStatus) => {
     try {
-      await doctorAPI.updateAppointmentStatus(appointmentId, newStatus);
+      const appointmentRef = doc(firestore, 'appointments', appointmentId);
+      await updateDoc(appointmentRef, {
+        status: newStatus.toLowerCase(),
+        updatedAt: serverTimestamp()
+      });
       toast.success(`Appointment ${newStatus.toLowerCase()}`);
       fetchAppointments();
     } catch (error) {
-      // Update locally for demo
-      setAppointments(prev =>
-        prev.map(apt =>
-          apt.id === appointmentId ? { ...apt, status: newStatus } : apt
-        )
-      );
-      toast.success(`Appointment ${newStatus.toLowerCase()}`);
+      console.error('Error updating status:', error);
+      toast.error('Failed to update appointment status');
     }
     setShowModal(false);
   };
@@ -65,15 +70,26 @@ const DoctorAppointments = () => {
     setShowModal(true);
   };
 
-  const handleSaveNotes = () => {
-    setAppointments(prev =>
-      prev.map(apt =>
-        apt.id === selectedAppointment.id 
-          ? { ...apt, prescription, doctorNotes } 
-          : apt
-      )
-    );
-    toast.success('Notes saved successfully');
+  const handleSaveNotes = async () => {
+    try {
+      const appointmentRef = doc(firestore, 'appointments', selectedAppointment.id);
+      await updateDoc(appointmentRef, {
+        prescription,
+        doctorNotes,
+        updatedAt: serverTimestamp()
+      });
+      setAppointments(prev =>
+        prev.map(apt =>
+          apt.id === selectedAppointment.id 
+            ? { ...apt, prescription, doctorNotes } 
+            : apt
+        )
+      );
+      toast.success('Notes saved successfully');
+    } catch (error) {
+      console.error('Error saving notes:', error);
+      toast.error('Failed to save notes');
+    }
   };
 
   const filteredAppointments = appointments.filter(apt => {
@@ -502,8 +518,16 @@ const DoctorAppointments = () => {
               <tbody className="bg-white divide-y divide-gray-200">
                 {filteredAppointments.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="px-6 py-12 text-center text-gray-500">
-                      No appointments found
+                    <td colSpan="5" className="px-6 py-16 text-center">
+                      <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                        <svg className="w-8 h-8 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                      </div>
+                      <h3 className="text-lg font-medium text-gray-900 mb-2">No appointments yet</h3>
+                      <p className="text-gray-500 text-sm">
+                        When patients book appointments with you, they'll appear here.
+                      </p>
                     </td>
                   </tr>
                 ) : (

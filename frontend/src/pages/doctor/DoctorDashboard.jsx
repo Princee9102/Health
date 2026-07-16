@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { doctorAPI } from '../../services/api';
+import { firestore } from '../../config/firebase';
+import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import toast from 'react-hot-toast';
+import { format } from 'date-fns';
 
 const DoctorDashboard = () => {
   const { user } = useAuth();
@@ -25,34 +27,55 @@ const DoctorDashboard = () => {
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const [statsRes, appointmentsRes] = await Promise.all([
-        doctorAPI.getDashboardStats(),
-        doctorAPI.getTodayAppointments(),
-      ]);
-      setStats(statsRes.data.data);
-      setTodayAppointments(appointmentsRes.data.data || []);
+      
+      // Fetch appointments for this doctor from Firestore
+      const appointmentsRef = collection(firestore, 'appointments');
+      const q = query(appointmentsRef, where('doctorId', '==', user?.uid));
+      const snapshot = await getDocs(q);
+      
+      const allAppointments = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      
+      const today = format(new Date(), 'yyyy-MM-dd');
+      const todayApts = allAppointments.filter(apt => apt.date === today);
+      const pendingApts = allAppointments.filter(apt => apt.status === 'scheduled');
+      const completedApts = allAppointments.filter(apt => apt.status === 'completed');
+      
+      // Get unique patients
+      const uniquePatients = new Set(allAppointments.map(apt => apt.patientId));
+      
+      setStats({
+        todayAppointments: todayApts.length,
+        pendingAppointments: pendingApts.length,
+        completedAppointments: completedApts.length,
+        totalPatients: uniquePatients.size,
+      });
+      
+      // Format today's appointments for display
+      const formattedTodayApts = todayApts.map(apt => ({
+        id: apt.id,
+        patientName: apt.patientName || 'Patient',
+        time: apt.timeSlot,
+        status: apt.status?.charAt(0).toUpperCase() + apt.status?.slice(1) || 'Scheduled',
+        type: 'Consultation',
+        notes: apt.notes
+      }));
+      
+      setTodayAppointments(formattedTodayApts);
+      setNotifications([]);
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
-      // Use demo data if API fails
-      const now = new Date();
+      // For new doctors, show empty/real data instead of demo data
       setStats({
-        todayAppointments: 5,
-        pendingAppointments: 3,
-        completedAppointments: 12,
-        totalPatients: 48,
+        todayAppointments: 0,
+        pendingAppointments: 0,
+        completedAppointments: 0,
+        totalPatients: 0,
       });
-      setTodayAppointments([
-        { id: '1', patientName: 'John Doe', time: '09:00 AM', type: 'General Checkup', status: 'Completed' },
-        { id: '2', patientName: 'Jane Smith', time: '10:00 AM', type: 'Follow-up', status: 'Confirmed' },
-        { id: '3', patientName: 'Bob Wilson', time: '11:00 AM', type: 'Consultation', status: 'Pending' },
-        { id: '4', patientName: 'Alice Brown', time: '02:00 PM', type: 'General Checkup', status: 'Pending' },
-        { id: '5', patientName: 'Charlie Davis', time: '03:30 PM', type: 'Follow-up', status: 'Confirmed' },
-      ]);
-      setNotifications([
-        { id: '1', message: 'New appointment request from Jane Smith', time: '5 min ago', type: 'appointment' },
-        { id: '2', message: 'Reminder: Appointment with John Doe at 09:00 AM', time: '30 min ago', type: 'reminder' },
-        { id: '3', message: 'Patient Bob Wilson uploaded medical records', time: '1 hour ago', type: 'document' },
-      ]);
+      setTodayAppointments([]);
+      setNotifications([]);
     } finally {
       setLoading(false);
     }
@@ -60,15 +83,16 @@ const DoctorDashboard = () => {
 
   const handleStatusUpdate = async (appointmentId, status) => {
     try {
-      await doctorAPI.updateAppointmentStatus(appointmentId, status);
+      const appointmentRef = doc(firestore, 'appointments', appointmentId);
+      await updateDoc(appointmentRef, {
+        status: status.toLowerCase(),
+        updatedAt: serverTimestamp()
+      });
       toast.success(`Appointment ${status.toLowerCase()}`);
       fetchDashboardData();
     } catch (error) {
-      // Update locally for demo
-      setTodayAppointments(prev =>
-        prev.map(apt => apt.id === appointmentId ? { ...apt, status } : apt)
-      );
-      toast.success(`Appointment ${status.toLowerCase()}`);
+      console.error('Error updating status:', error);
+      toast.error('Failed to update appointment status');
     }
   };
 
@@ -156,27 +180,39 @@ const DoctorDashboard = () => {
                       <h3 className="font-semibold text-gray-900">Notifications</h3>
                     </div>
                     <div className="max-h-64 overflow-y-auto">
-                      {notifications.map(notif => (
-                        <div key={notif.id} className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100 flex items-start space-x-3">
-                          <NotificationIcon type={notif.type} />
-                          <div className="flex-1">
-                            <p className="text-sm text-gray-700">{notif.message}</p>
-                            <p className="text-xs text-gray-400 mt-1">{notif.time}</p>
-                          </div>
+                      {notifications.length === 0 ? (
+                        <div className="px-4 py-8 text-center">
+                          <svg className="w-10 h-10 text-gray-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                          </svg>
+                          <p className="text-sm text-gray-500">No notifications yet</p>
+                          <p className="text-xs text-gray-400 mt-1">You'll see appointment updates here</p>
                         </div>
-                      ))}
+                      ) : (
+                        notifications.map(notif => (
+                          <div key={notif.id} className="px-4 py-3 hover:bg-gray-50 border-b border-gray-100 flex items-start space-x-3">
+                            <NotificationIcon type={notif.type} />
+                            <div className="flex-1">
+                              <p className="text-sm text-gray-700">{notif.message}</p>
+                              <p className="text-xs text-gray-400 mt-1">{notif.time}</p>
+                            </div>
+                          </div>
+                        ))
+                      )}
                     </div>
-                    <div className="px-4 py-2 border-t border-gray-200">
-                      <button 
-                        onClick={() => {
-                          setNotifications([]);
-                          setShowNotifications(false);
-                        }}
-                        className="text-sm text-indigo-600 hover:text-indigo-700"
-                      >
-                        Clear all notifications
-                      </button>
-                    </div>
+                    {notifications.length > 0 && (
+                      <div className="px-4 py-2 border-t border-gray-200">
+                        <button 
+                          onClick={() => {
+                            setNotifications([]);
+                            setShowNotifications(false);
+                          }}
+                          className="text-sm text-indigo-600 hover:text-indigo-700"
+                        >
+                          Clear all notifications
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -262,13 +298,24 @@ const DoctorDashboard = () => {
               </div>
               <div className="p-6">
                 {todayAppointments.length === 0 ? (
-                  <div className="text-center py-8">
-                    <svg className="w-12 h-12 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    <p className="text-gray-500">No appointments scheduled for today</p>
-                    <Link to="/doctor/schedule" className="text-indigo-600 hover:text-indigo-700 text-sm mt-2 inline-block">
-                      Manage your schedule →
+                  <div className="text-center py-12">
+                    <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                      <svg className="w-8 h-8 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                    </div>
+                    <h3 className="text-lg font-medium text-gray-900 mb-2">No appointments today</h3>
+                    <p className="text-gray-500 text-sm mb-4">
+                      Set up your schedule so patients can book appointments with you.
+                    </p>
+                    <Link 
+                      to="/doctor/schedule" 
+                      className="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
+                    >
+                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                      </svg>
+                      Set Up Schedule
                     </Link>
                   </div>
                 ) : (

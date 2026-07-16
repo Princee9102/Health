@@ -1,9 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { firebaseAuth, firestore, storage } from '../../config/firebase';
+import { createUserWithEmailAndPassword, deleteUser } from 'firebase/auth';
+import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { firebaseAuth, firestore } from '../../config/firebase';
 import toast from 'react-hot-toast';
 
 const DoctorRegister = () => {
@@ -60,9 +59,9 @@ const DoctorRegister = () => {
         return;
       }
 
-      // Validate file size (max 5MB)
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error('File size must be less than 5MB');
+  // Validate file size (max 2MB for base64 storage)
+      if (file.size > 2 * 1024 * 1024) {
+        toast.error('File size must be less than 2MB');
         return;
       }
 
@@ -80,8 +79,8 @@ const DoctorRegister = () => {
         toast.error('Please upload a PDF, JPG, or PNG file');
         return;
       }
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error('File size must be less than 5MB');
+      if (file.size > 2 * 1024 * 1024) {
+        toast.error('File size must be less than 2MB');
         return;
       }
       setDegreeFile(file);
@@ -93,31 +92,22 @@ const DoctorRegister = () => {
     e.preventDefault();
   };
 
-  const uploadDegreeFile = async (userId) => {
-    if (!degreeFile) return null;
-
-    const fileExtension = degreeFile.name.split('.').pop();
-    const fileName = `degrees/${userId}_${Date.now()}.${fileExtension}`;
-    const storageRef = ref(storage, fileName);
-
+  // Convert file to base64 data URL
+  const convertToBase64 = (file) => {
     return new Promise((resolve, reject) => {
-      const uploadTask = uploadBytesResumable(storageRef, degreeFile);
-
-      uploadTask.on(
-        'state_changed',
-        (snapshot) => {
-          const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+      const reader = new FileReader();
+      reader.onload = () => {
+        setUploadProgress(100);
+        resolve(reader.result);
+      };
+      reader.onerror = (error) => reject(error);
+      reader.onprogress = (event) => {
+        if (event.lengthComputable) {
+          const progress = (event.loaded / event.total) * 100;
           setUploadProgress(Math.round(progress));
-        },
-        (error) => {
-          console.error('Upload error:', error);
-          reject(error);
-        },
-        async () => {
-          const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-          resolve(downloadURL);
         }
-      );
+      };
+      reader.readAsDataURL(file);
     });
   };
 
@@ -132,6 +122,8 @@ const DoctorRegister = () => {
     setIsSubmitting(true);
     setIsUploading(true);
 
+    let createdUser = null;
+
     try {
       // Step 1: Create user account
       const userCredential = await createUserWithEmailAndPassword(
@@ -139,17 +131,29 @@ const DoctorRegister = () => {
         formData.email,
         formData.password
       );
-      const userId = userCredential.user.uid;
+      createdUser = userCredential.user;
+      const userId = createdUser.uid;
 
-      // Step 2: Skip storage upload for now - just save file info
-      // (Firebase Storage requires additional setup with security rules)
+      // Step 2: Convert degree file to base64
+      let degreeBase64 = null;
       const degreeFileInfo = {
         fileName: degreeFile.name,
         fileType: degreeFile.type,
         fileSize: degreeFile.size,
         uploadedAt: new Date().toISOString()
       };
+
+      try {
+        toast.loading('Processing certificate...', { id: 'upload' });
+        degreeBase64 = await convertToBase64(degreeFile);
+        toast.success('Certificate processed!', { id: 'upload' });
+      } catch (uploadError) {
+        console.error('File processing error:', uploadError);
+        toast.error('Certificate processing failed', { id: 'upload' });
+      }
       setIsUploading(false);
+
+      toast.loading('Saving registration...', { id: 'save' });
 
       // Step 3: Save doctor data to Firestore
       const doctorData = {
@@ -161,7 +165,7 @@ const DoctorRegister = () => {
         experience: parseInt(formData.experience),
         hospital: formData.hospital,
         degreeFile: degreeFileInfo,
-        degreeUrl: null, // Will be set when storage is configured
+        degreeUrl: degreeBase64, // Now stores base64 data URL directly
         status: 'pending',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
@@ -172,16 +176,28 @@ const DoctorRegister = () => {
       // Sign out the user (they can't login until approved)
       await firebaseAuth.signOut();
 
-      toast.success('Registration successful! Pending admin approval.');
+      toast.success('Registration successful! Pending admin approval.', { id: 'save' });
       setShowSuccess(true);
 
     } catch (error) {
       console.error('Registration error:', error);
+      toast.dismiss('save');
+      toast.dismiss('upload');
+      
+      // If user was created but registration failed, delete the auth user
+      if (createdUser) {
+        try {
+          await deleteUser(createdUser);
+          console.log('Cleaned up incomplete registration');
+        } catch (deleteError) {
+          console.error('Error cleaning up user:', deleteError);
+        }
+      }
       
       let errorMessage = 'Registration failed. Please try again.';
       switch (error.code) {
         case 'auth/email-already-in-use':
-          errorMessage = 'This email is already registered.';
+          errorMessage = 'This email is already registered. Please use a different email or login.';
           break;
         case 'auth/invalid-email':
           errorMessage = 'Please enter a valid email address.';
@@ -424,7 +440,7 @@ const DoctorRegister = () => {
                     </svg>
                     <div>
                       <p className="text-gray-600 font-medium">Click to upload or drag and drop</p>
-                      <p className="text-sm text-gray-400">PDF, JPG, or PNG (Max 5MB)</p>
+                      <p className="text-sm text-gray-400">PDF, JPG, or PNG (Max 2MB)</p>
                     </div>
                   </div>
                 )}

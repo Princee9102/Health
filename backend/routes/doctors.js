@@ -6,6 +6,10 @@ const doctorController = require('../controllers/doctorController');
 router.get('/', doctorController.getAllDoctors);
 router.get('/departments', doctorController.getDepartments);
 router.get('/department/:department', doctorController.getDoctorsByDepartment);
+
+// Delete doctor by ID
+router.delete('/:doctorId', doctorController.deleteDoctor);
+
 router.get('/:doctorId', doctorController.getDoctorById);
 
 module.exports = router;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onAuthStateChanged, signOut, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { 
   collection, 
   getDocs, 
@@ -19,7 +19,10 @@ const AdminDashboard = () => {
   
   const [loading, setLoading] = useState(true);
   const [doctors, setDoctors] = useState([]);
+  const [approvedDoctors, setApprovedDoctors] = useState([]);
   const [filteredDoctors, setFilteredDoctors] = useState([]);
+  const [filteredApprovedDoctors, setFilteredApprovedDoctors] = useState([]);
+  const [activeTab, setActiveTab] = useState('pending');
   const [stats, setStats] = useState({
     pending: 0,
     approvedToday: 0,
@@ -34,8 +37,19 @@ const AdminDashboard = () => {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showRemoveModal, setShowRemoveModal] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [processingId, setProcessingId] = useState(null);
+  const [showImageModal, setShowImageModal] = useState(false);
+  
+  // Password change state
+  const [passwordData, setPasswordData] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const specializations = [
     'General Practitioner', 'Cardiologist', 'Dermatologist', 'Neurologist',
@@ -61,7 +75,7 @@ const AdminDashboard = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      await Promise.all([fetchPendingDoctors(), fetchStats()]);
+      await Promise.all([fetchPendingDoctors(), fetchApprovedDoctors(), fetchStats()]);
     } catch (error) {
       console.error('Error fetching data:', error);
       toast.error('Error loading data');
@@ -72,41 +86,97 @@ const AdminDashboard = () => {
 
   // Fetch pending doctors
   const fetchPendingDoctors = async () => {
-    const q = query(collection(firestore, 'pending_doctors'), orderBy('createdAt', 'desc'));
-    const snapshot = await getDocs(q);
-    const doctorsList = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-    setDoctors(doctorsList);
-    setFilteredDoctors(doctorsList);
+    try {
+      const q = query(collection(firestore, 'pending_doctors'), orderBy('createdAt', 'desc'));
+      const snapshot = await getDocs(q);
+      const doctorsList = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      console.log('📋 Pending doctors:', doctorsList);
+      setDoctors(doctorsList);
+      setFilteredDoctors(doctorsList);
+    } catch (error) {
+      console.error('❌ Error fetching pending doctors:', error);
+      setDoctors([]);
+      setFilteredDoctors([]);
+    }
+  };
+
+  // Fetch approved doctors (from backend API for consistency)
+  const fetchApprovedDoctors = async () => {
+    try {
+      const { doctorsAPI } = await import('../../services/api');
+      const response = await doctorsAPI.getAll();
+      console.log('✅ API Response:', response);
+      
+      // Handle response structure correctly
+      let doctorsList = [];
+      if (response && response.data) {
+        doctorsList = Array.isArray(response.data) ? response.data : [];
+      } else if (Array.isArray(response)) {
+        doctorsList = response;
+      }
+      
+      console.log('📋 Approved doctors list:', doctorsList);
+      setApprovedDoctors(doctorsList);
+      setFilteredApprovedDoctors(doctorsList);
+    } catch (error) {
+      console.error('❌ Error fetching approved doctors from API:', error);
+      // Fallback to Firestore if backend fails
+      try {
+        const q = query(collection(firestore, 'approved_doctors'), orderBy('approvedAt', 'desc'));
+        const snapshot = await getDocs(q);
+        const doctorsList = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        console.log('📋 Approved doctors from Firestore fallback:', doctorsList);
+        setApprovedDoctors(doctorsList);
+        setFilteredApprovedDoctors(doctorsList);
+      } catch (firestoreError) {
+        console.error('❌ Firestore fallback also failed:', firestoreError);
+        setApprovedDoctors([]);
+        setFilteredApprovedDoctors([]);
+      }
+    }
   };
 
   // Fetch statistics
   const fetchStats = async () => {
-    const [pendingSnap, approvedSnap, rejectedSnap] = await Promise.all([
-      getDocs(collection(firestore, 'pending_doctors')),
-      getDocs(collection(firestore, 'approved_doctors')),
-      getDocs(collection(firestore, 'rejected_doctors'))
-    ]);
+    try {
+      const [pendingSnap, approvedSnap, rejectedSnap] = await Promise.all([
+        getDocs(collection(firestore, 'pending_doctors')),
+        getDocs(collection(firestore, 'approved_doctors')),
+        getDocs(collection(firestore, 'rejected_doctors'))
+      ]);
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
 
-    let approvedToday = 0;
-    approvedSnap.forEach(doc => {
-      const data = doc.data();
-      if (data.approvedAt?.toDate() >= today) {
-        approvedToday++;
-      }
-    });
+      let approvedToday = 0;
+      approvedSnap.forEach(doc => {
+        const data = doc.data();
+        if (data.approvedAt?.toDate() >= today) {
+          approvedToday++;
+        }
+      });
 
-    setStats({
-      pending: pendingSnap.size,
-      approvedToday,
-      totalApproved: approvedSnap.size,
-      totalRejected: rejectedSnap.size
-    });
+      setStats({
+        pending: pendingSnap.size,
+        approvedToday,
+        totalApproved: approvedSnap.size,
+        totalRejected: rejectedSnap.size
+      });
+    } catch (error) {
+      console.error('❌ Error fetching statistics:', error);
+      setStats({
+        pending: 0,
+        approvedToday: 0,
+        totalApproved: 0,
+        totalRejected: 0
+      });
+    }
   };
 
   // Filter doctors
@@ -143,9 +213,44 @@ const AdminDashboard = () => {
     setFilteredDoctors(filtered);
   }, [doctors, searchTerm, specializationFilter, sortOrder]);
 
+  // Filter approved doctors
+  const filterApprovedDoctors = useCallback(() => {
+    let filtered = [...approvedDoctors];
+
+    // Search filter
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase();
+      filtered = filtered.filter(d =>
+        d.name?.toLowerCase().includes(term) ||
+        d.email?.toLowerCase().includes(term) ||
+        d.hospital?.toLowerCase().includes(term)
+      );
+    }
+
+    // Specialization filter
+    if (specializationFilter) {
+      filtered = filtered.filter(d => d.specialization === specializationFilter);
+    }
+
+    // Sort
+    filtered.sort((a, b) => {
+      switch (sortOrder) {
+        case 'oldest':
+          return (a.approvedAt?.toMillis?.() || 0) - (b.approvedAt?.toMillis?.() || 0);
+        case 'name':
+          return (a.name || '').localeCompare(b.name || '');
+        default: // newest
+          return (b.approvedAt?.toMillis?.() || 0) - (a.approvedAt?.toMillis?.() || 0);
+      }
+    });
+
+    setFilteredApprovedDoctors(filtered);
+  }, [approvedDoctors, searchTerm, specializationFilter, sortOrder]);
+
   useEffect(() => {
     filterDoctors();
-  }, [filterDoctors]);
+    filterApprovedDoctors();
+  }, [filterDoctors, filterApprovedDoctors]);
 
   // Approve doctor
   const approveDoctor = async (doctorId) => {
@@ -207,6 +312,76 @@ const AdminDashboard = () => {
     } finally {
       setProcessingId(null);
       setShowConfirmModal(false);
+    }
+  };
+
+  // Remove approved doctor (via backend API)
+  const removeDoctor = async (doctorId) => {
+    setProcessingId(doctorId);
+    try {
+      const doctor = approvedDoctors.find(d => d.id === doctorId);
+      if (!doctor) throw new Error('Doctor not found');
+
+      // Call backend API to delete doctor
+      const response = await import('../../services/api').then(({ doctorsAPI }) => doctorsAPI.delete(doctorId));
+      console.log('Delete API Response:', response);
+
+      // Optimistically update UI
+      setApprovedDoctors(prev => prev.filter(d => d.id !== doctorId));
+      setFilteredApprovedDoctors(prev => prev.filter(d => d.id !== doctorId));
+
+      toast.success(`${doctor.name} has been removed from approved doctors.`);
+      
+      // Add delay to ensure Firestore is updated before fetching
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      await fetchData();
+    } catch (error) {
+      console.error('Error removing doctor:', error);
+      toast.error('Error removing doctor');
+    } finally {
+      setProcessingId(null);
+      setShowRemoveModal(false);
+      setSelectedDoctor(null);
+    }
+  };
+
+  // Handle password change
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    
+    if (passwordData.newPassword !== passwordData.confirmPassword) {
+      toast.error('New passwords do not match');
+      return;
+    }
+    
+    if (passwordData.newPassword.length < 6) {
+      toast.error('Password must be at least 6 characters');
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      const user = firebaseAuth.currentUser;
+      
+      // Re-authenticate user
+      const credential = EmailAuthProvider.credential(user.email, passwordData.currentPassword);
+      await reauthenticateWithCredential(user, credential);
+      
+      // Update password
+      await updatePassword(user, passwordData.newPassword);
+      
+      toast.success('Password changed successfully!');
+      setShowPasswordModal(false);
+      setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (error) {
+      console.error('Error changing password:', error);
+      if (error.code === 'auth/wrong-password') {
+        toast.error('Current password is incorrect');
+      } else {
+        toast.error('Failed to change password');
+      }
+    } finally {
+      setChangingPassword(false);
     }
   };
 
@@ -299,6 +474,15 @@ const AdminDashboard = () => {
                 <span className="hidden sm:inline">Refresh</span>
               </button>
               <button
+                onClick={() => setShowPasswordModal(true)}
+                className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                </svg>
+                <span className="hidden sm:inline">Change Password</span>
+              </button>
+              <button
                 onClick={handleLogout}
                 className="flex items-center gap-2 px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors"
               >
@@ -331,6 +515,42 @@ const AdminDashboard = () => {
             <p className="text-sm text-gray-500 mb-1">Total Rejected</p>
             <p className="text-3xl font-bold text-gray-800">{stats.totalRejected}</p>
           </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex gap-2 mb-6">
+          <button
+            onClick={() => setActiveTab('pending')}
+            className={`px-6 py-3 rounded-lg font-medium transition-colors ${
+              activeTab === 'pending'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            Pending Applications
+            {stats.pending > 0 && (
+              <span className={`ml-2 px-2 py-0.5 rounded-full text-xs ${
+                activeTab === 'pending' ? 'bg-white/20' : 'bg-yellow-100 text-yellow-800'
+              }`}>
+                {stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setActiveTab('approved')}
+            className={`px-6 py-3 rounded-lg font-medium transition-colors ${
+              activeTab === 'approved'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            Approved Doctors
+            <span className={`ml-2 px-2 py-0.5 rounded-full text-xs ${
+              activeTab === 'approved' ? 'bg-white/20' : 'bg-green-100 text-green-800'
+            }`}>
+              {stats.totalApproved}
+            </span>
+          </button>
         </div>
 
         {/* Search and Filter */}
@@ -373,15 +593,17 @@ const AdminDashboard = () => {
         {/* Results Count */}
         <div className="mb-4">
           <h3 className="text-lg font-semibold text-gray-800">
-            Pending Applications
+            {activeTab === 'pending' ? 'Pending Applications' : 'Approved Doctors'}
             <span className="text-sm font-normal text-gray-500 ml-2">
-              ({filteredDoctors.length} results)
+              ({activeTab === 'pending' ? filteredDoctors.length : filteredApprovedDoctors.length} results)
             </span>
           </h3>
         </div>
 
-        {/* Doctor Cards */}
-        {filteredDoctors.length === 0 ? (
+        {/* Pending Doctor Cards */}
+        {activeTab === 'pending' && (
+          <>
+            {filteredDoctors.length === 0 ? (
           <div className="bg-white rounded-xl shadow-sm p-12 text-center">
             <div className="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <svg className="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -474,6 +696,84 @@ const AdminDashboard = () => {
             ))}
           </div>
         )}
+          </>
+        )}
+
+        {/* Approved Doctors Section */}
+        {activeTab === 'approved' && (
+          <>
+            {filteredApprovedDoctors.length === 0 ? (
+              <div className="bg-white rounded-xl shadow-sm p-12 text-center">
+                <div className="w-24 h-24 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <svg className="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                </div>
+                <h3 className="text-xl font-semibold text-gray-800 mb-2">No Approved Doctors</h3>
+                <p className="text-gray-500">Approved doctors will appear here.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                {filteredApprovedDoctors.map(doctor => (
+                  <div
+                    key={doctor.id}
+                    className="bg-white rounded-xl shadow-sm p-6 hover:shadow-md transition-shadow"
+                  >
+                    <div className="flex items-start gap-4">
+                      <div className={`w-14 h-14 ${getAvatarColor(doctor.name)} rounded-full flex items-center justify-center flex-shrink-0`}>
+                        <span className="text-white font-bold text-lg">{getInitials(doctor.name)}</span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-semibold text-gray-800 truncate">Dr. {doctor.name}</h4>
+                        <p className="text-sm text-indigo-600">{doctor.specialization}</p>
+                        <p className="text-xs text-gray-500 truncate">{doctor.email}</p>
+                      </div>
+                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                        <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1"></span>
+                        Active
+                      </span>
+                    </div>
+
+                    <div className="mt-4 pt-4 border-t border-gray-100 space-y-2 text-sm">
+                      <p className="text-gray-600"><span className="text-gray-500">Hospital:</span> {doctor.hospital || 'N/A'}</p>
+                      <p className="text-gray-600"><span className="text-gray-500">Experience:</span> {doctor.experience} years</p>
+                      <p className="text-gray-600"><span className="text-gray-500">Approved:</span> {formatDate(doctor.approvedAt)}</p>
+                    </div>
+
+                    <div className="mt-4 pt-4 border-t border-gray-100 flex gap-2">
+                      <button
+                        onClick={() => {
+                          setSelectedDoctor(doctor);
+                          setShowPreviewModal(true);
+                        }}
+                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors text-sm"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                        View
+                      </button>
+                      <button
+                        onClick={() => {
+                          setSelectedDoctor(doctor);
+                          setShowRemoveModal(true);
+                        }}
+                        disabled={processingId === doctor.id}
+                        className="flex items-center justify-center gap-2 px-4 py-2 bg-red-100 hover:bg-red-200 text-red-600 rounded-lg transition-colors text-sm disabled:opacity-50"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </main>
 
       {/* Preview Modal */}
@@ -528,20 +828,93 @@ const AdminDashboard = () => {
                   <p className="font-medium text-gray-800">{formatDate(selectedDoctor.createdAt)}</p>
                 </div>
 
-                {selectedDoctor.degreeUrl && (
-                  <div className="bg-blue-50 border border-blue-200 p-4 rounded-lg">
-                    <p className="text-sm text-blue-800 font-medium mb-2">Medical Degree Certificate</p>
-                    <a
-                      href={selectedDoctor.degreeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-800"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                      <span>View/Download Certificate</span>
-                    </a>
+                {/* Degree Certificate Section */}
+                {(selectedDoctor.degreeUrl || selectedDoctor.degreeFile) && (
+                  <div className="border-2 border-indigo-200 rounded-xl overflow-hidden">
+                    <div className="bg-gradient-to-r from-indigo-500 to-purple-600 px-4 py-3">
+                      <p className="text-white font-semibold flex items-center gap-2">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        Medical Degree Certificate
+                      </p>
+                    </div>
+                    <div className="p-4 bg-gray-50">
+                      {selectedDoctor.degreeUrl ? (
+                        <div className="space-y-3">
+                          {/* Image Preview */}
+                          {selectedDoctor.degreeFile?.fileType?.startsWith('image/') || 
+                           selectedDoctor.degreeUrl?.match(/\.(jpg|jpeg|png|gif|webp)/i) ||
+                           selectedDoctor.degreeUrl?.startsWith('data:image/') ? (
+                            <div className="relative bg-white rounded-lg p-3 border border-gray-200 shadow-sm">
+                              <img
+                                src={selectedDoctor.degreeUrl}
+                                alt="Medical Degree Certificate"
+                                className="w-full max-h-96 object-contain rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
+                                onClick={() => setShowImageModal(true)}
+                              />
+                              <p className="text-xs text-gray-500 text-center mt-2">Click image to view full size</p>
+                            </div>
+                          ) : (
+                            /* PDF or other file type */
+                            <div className="bg-white rounded-lg p-4 border border-gray-200 shadow-sm">
+                              <div className="flex items-center gap-4">
+                                <div className="w-16 h-16 bg-red-100 rounded-lg flex items-center justify-center">
+                                  <svg className="w-10 h-10 text-red-500" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M10.92,12.31C10.68,11.54 10.15,9.08 11.55,9.04C12.95,9 12.03,12.16 12.03,12.16C12.42,13.65 14.05,14.72 14.05,14.72C14.55,14.57 17.4,14.24 17,15.72C16.57,17.2 13.5,15.81 13.5,15.81C11.55,15.95 10.09,16.47 10.09,16.47C8.96,18.58 7.64,19.5 7.1,18.61C6.43,17.5 9.23,16.07 9.23,16.07C10.68,13.72 10.9,12.35 10.92,12.31Z" />
+                                  </svg>
+                                </div>
+                                <div className="flex-1">
+                                  <p className="font-semibold text-gray-800">{selectedDoctor.degreeFile?.fileName || 'Certificate File'}</p>
+                                  <p className="text-sm text-gray-500">{selectedDoctor.degreeFile?.fileType || 'PDF Document'}</p>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                          <button
+                            onClick={() => setShowImageModal(true)}
+                            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors text-sm font-medium"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7" />
+                            </svg>
+                            <span>View Full Size</span>
+                          </button>
+                        </div>
+                      ) : selectedDoctor.degreeFile ? (
+                        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-dashed border-amber-300 rounded-lg p-5">
+                          <div className="flex items-start gap-4">
+                            <div className="w-14 h-14 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0">
+                              <svg className="w-7 h-7 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                              </svg>
+                            </div>
+                            <div className="flex-1">
+                              <h4 className="font-semibold text-amber-800 mb-1">Certificate Not Viewable</h4>
+                              <p className="text-sm text-amber-700 mb-3">
+                                This doctor registered before certificate uploads were enabled. The file information was saved but the actual document was not uploaded to storage.
+                              </p>
+                              <div className="bg-white rounded-lg p-3 border border-amber-200">
+                                <div className="flex items-center gap-3">
+                                  <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                                  </svg>
+                                  <div>
+                                    <p className="font-medium text-gray-800 text-sm">{selectedDoctor.degreeFile.fileName}</p>
+                                    <p className="text-xs text-gray-500">
+                                      {(selectedDoctor.degreeFile.fileSize / 1024).toFixed(1)} KB • {selectedDoctor.degreeFile.fileType || 'Unknown type'}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                              <p className="text-xs text-amber-600 mt-3 italic">
+                                Note: New registrations will have viewable certificates. You may approve based on other verification or contact the doctor directly.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 )}
               </div>
@@ -621,6 +994,144 @@ const AdminDashboard = () => {
                   {processingId === selectedDoctor.id ? 'Processing...' : 'Confirm'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Image Modal */}
+      {showImageModal && selectedDoctor?.degreeUrl && (
+        <div 
+          className="fixed inset-0 bg-black/95 z-[60] flex items-center justify-center p-4"
+          onClick={() => setShowImageModal(false)}
+        >
+          <button
+            onClick={() => setShowImageModal(false)}
+            className="absolute top-4 right-4 p-3 bg-white/10 hover:bg-white/20 rounded-full transition-colors"
+          >
+            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <div className="max-w-5xl max-h-[90vh] overflow-auto">
+            <img
+              src={selectedDoctor.degreeUrl}
+              alt="Medical Degree Certificate - Full Size"
+              className="max-w-full max-h-[90vh] object-contain rounded-lg"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Password Change Modal */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-indigo-500 to-purple-600">
+              <h3 className="text-lg font-semibold text-white">Change Password</h3>
+              <button
+                onClick={() => {
+                  setShowPasswordModal(false);
+                  setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                }}
+                className="text-white/80 hover:text-white transition-colors"
+              >
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Current Password</label>
+                <input
+                  type="password"
+                  value={passwordData.currentPassword}
+                  onChange={(e) => setPasswordData(prev => ({ ...prev, currentPassword: e.target.value }))}
+                  className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
+                <input
+                  type="password"
+                  value={passwordData.newPassword}
+                  onChange={(e) => setPasswordData(prev => ({ ...prev, newPassword: e.target.value }))}
+                  className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                  required
+                  minLength={6}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Confirm New Password</label>
+                <input
+                  type="password"
+                  value={passwordData.confirmPassword}
+                  onChange={(e) => setPasswordData(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                  className="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none"
+                  required
+                  minLength={6}
+                />
+              </div>
+              <div className="flex gap-3 pt-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPasswordModal(false);
+                    setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
+                  }}
+                  className="flex-1 px-4 py-3 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={changingPassword}
+                  className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+                >
+                  {changingPassword ? 'Changing...' : 'Change Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Remove Doctor Confirmation Modal */}
+      {showRemoveModal && selectedDoctor && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+            <div className="text-center mb-6">
+              <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </div>
+              <h3 className="text-xl font-semibold text-gray-800 mb-2">Remove Doctor</h3>
+              <p className="text-gray-600">
+                Are you sure you want to remove <span className="font-semibold">Dr. {selectedDoctor.name}</span> from the approved doctors list?
+              </p>
+              <p className="text-sm text-red-500 mt-2">This action cannot be undone.</p>
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => {
+                  setShowRemoveModal(false);
+                  setSelectedDoctor(null);
+                }}
+                className="flex-1 px-4 py-3 border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => removeDoctor(selectedDoctor.id)}
+                disabled={processingId === selectedDoctor.id}
+                className="flex-1 px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {processingId === selectedDoctor.id ? 'Removing...' : 'Remove Doctor'}
+              </button>
             </div>
           </div>
         </div>

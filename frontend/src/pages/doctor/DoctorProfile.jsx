@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { doctorAPI } from '../../services/api';
+import { firestore } from '../../config/firebase';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 
 const DoctorProfile = () => {
@@ -20,26 +21,59 @@ const DoctorProfile = () => {
   });
 
   useEffect(() => {
-    fetchProfile();
-  }, []);
+    if (user?.uid) {
+      fetchProfile();
+    }
+  }, [user?.uid]);
 
   const fetchProfile = async () => {
     try {
-      const response = await doctorAPI.getProfile();
-      setProfile(response.data.data);
+      const docRef = doc(firestore, 'approved_doctors', user.uid);
+      const docSnap = await getDoc(docRef);
+      
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setProfile({
+          name: data.name || '',
+          email: data.email || '',
+          phone: data.phone || '',
+          specialization: data.specialization || '',
+          qualification: data.qualification || '',
+          experience: data.experience || '',
+          consultationFee: data.consultationFee || '',
+          about: data.about || '',
+          languages: data.languages || [],
+          address: data.address || '',
+        });
+      } else {
+        // Use default values from auth user or empty values for new doctors
+        setProfile({
+          name: user?.displayName || '',
+          email: user?.email || '',
+          phone: '',
+          specialization: '',
+          qualification: '',
+          experience: '',
+          consultationFee: '',
+          about: '',
+          languages: [],
+          address: '',
+        });
+      }
     } catch (error) {
-      // Use default values from auth user
+      console.error('Error fetching profile:', error);
+      // Use default values
       setProfile({
-        name: user?.name || 'Dr. John Smith',
-        email: user?.email || 'doctor@healthcare.com',
-        phone: '+1 (555) 123-4567',
-        specialization: 'Cardiology',
-        qualification: 'MD, FACC',
-        experience: '15',
-        consultationFee: '150',
-        about: 'Experienced cardiologist with over 15 years of practice in treating heart conditions and preventive cardiology.',
-        languages: ['English', 'Spanish'],
-        address: '123 Medical Center Dr, Healthcare City, HC 12345',
+        name: user?.displayName || '',
+        email: user?.email || '',
+        phone: '',
+        specialization: '',
+        qualification: '',
+        experience: '',
+        consultationFee: '',
+        about: '',
+        languages: [],
+        address: '',
       });
     }
   };
@@ -62,10 +96,12 @@ const DoctorProfile = () => {
     e.preventDefault();
     try {
       setLoading(true);
-      await doctorAPI.updateProfile(profile);
+      const docRef = doc(firestore, 'approved_doctors', user.uid);
+      await updateDoc(docRef, profile);
       toast.success('Profile updated successfully');
     } catch (error) {
-      toast.success('Profile updated successfully'); // Demo mode
+      console.error('Error updating profile:', error);
+      toast.error('Failed to update profile');
     } finally {
       setLoading(false);
     }

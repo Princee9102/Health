@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import DoctorCard from '../components/doctors/DoctorCard';
-import { doctorsAPI } from '../services/api';
+import { firestore } from '../config/firebase';
+import { collection, getDocs } from 'firebase/firestore';
 
 const Doctors = () => {
   const [doctors, setDoctors] = useState([]);
@@ -16,13 +17,35 @@ const Doctors = () => {
 
   const fetchData = async () => {
     try {
-      const [doctorsRes, deptRes] = await Promise.all([
-        doctorsAPI.getAll(),
-        doctorsAPI.getDepartments(),
-      ]);
-      setDoctors(doctorsRes.data.data);
-      setDepartments(deptRes.data.data);
+      // Fetch approved doctors from Firestore
+      const approvedDoctorsRef = collection(firestore, 'approved_doctors');
+      const snapshot = await getDocs(approvedDoctorsRef);
+      
+      const doctorsList = snapshot.docs.map(doc => {
+        const data = doc.data();
+        // Map Firestore fields to expected format
+        return {
+          DoctorID: doc.id,
+          Name: data.name || 'Unknown',
+          Specialization: data.specialization || 'General Practice',
+          Department: data.specialization || 'General Medicine',
+          AvailableDays: 'Mon-Fri',
+          WorkingHours: '9:00-17:00',
+          Status: 'Active',
+          Email: data.email,
+          Phone: data.phone,
+          Experience: data.experience,
+          Hospital: data.hospital,
+        };
+      });
+      
+      setDoctors(doctorsList);
+      
+      // Extract unique departments
+      const uniqueDepts = [...new Set(doctorsList.map(d => d.Department))];
+      setDepartments(uniqueDepts);
     } catch (error) {
+      console.error('Error fetching doctors:', error);
       toast.error('Failed to load doctors');
     } finally {
       setLoading(false);

@@ -1,121 +1,58 @@
 import React, { useState, useEffect } from 'react';
-import { doctorAPI } from '../../services/api';
+import { firestore } from '../../config/firebase';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 
 const DoctorPatients = () => {
+  const { user } = useAuth();
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedPatient, setSelectedPatient] = useState(null);
 
   useEffect(() => {
-    fetchPatients();
-  }, []);
+    if (user?.uid) {
+      fetchPatients();
+    }
+  }, [user?.uid]);
 
   const fetchPatients = async () => {
     try {
       setLoading(true);
-      const response = await doctorAPI.getPatients();
-      setPatients(response.data.data || []);
+      
+      // Fetch all appointments for this doctor
+      const appointmentsRef = collection(firestore, 'appointments');
+      const q = query(appointmentsRef, where('doctorId', '==', user.uid));
+      const snapshot = await getDocs(q);
+      
+      // Extract unique patients from appointments
+      const patientsMap = new Map();
+      snapshot.docs.forEach(doc => {
+        const apt = doc.data();
+        if (apt.patientId && !patientsMap.has(apt.patientId)) {
+          patientsMap.set(apt.patientId, {
+            id: apt.patientId,
+            name: apt.patientName || 'Patient',
+            email: apt.patientEmail || '',
+            phone: apt.patientPhone || '',
+            lastVisit: apt.date,
+            totalVisits: 1
+          });
+        } else if (apt.patientId) {
+          const existing = patientsMap.get(apt.patientId);
+          existing.totalVisits += 1;
+          if (apt.date > existing.lastVisit) {
+            existing.lastVisit = apt.date;
+          }
+        }
+      });
+      
+      setPatients(Array.from(patientsMap.values()));
     } catch (error) {
       console.error('Error fetching patients:', error);
-      // Demo data with dynamic dates
-      const today = new Date();
-      const formatDate = (date) => date.toISOString().split('T')[0];
-      const daysAgo = (days) => new Date(today.getTime() - days * 86400000);
-      
-      setPatients([
-        { 
-          id: '1', 
-          name: 'John Doe', 
-          email: 'john@example.com', 
-          phone: '123-456-7890', 
-          age: 35, 
-          gender: 'Male', 
-          bloodGroup: 'O+', 
-          lastVisit: formatDate(daysAgo(2)), 
-          totalVisits: 5,
-          medicalHistory: ['Hypertension', 'Diabetes Type 2'],
-          allergies: ['Penicillin'],
-          currentMedications: ['Metformin 500mg', 'Lisinopril 10mg'],
-          visitHistory: [
-            { date: formatDate(daysAgo(2)), type: 'General Checkup', status: 'Completed', notes: 'BP: 130/85, Sugar: 140mg/dL' },
-            { date: formatDate(daysAgo(30)), type: 'Follow-up', status: 'Completed', notes: 'Medication adjustment' },
-          ]
-        },
-        { 
-          id: '2', 
-          name: 'Jane Smith', 
-          email: 'jane@example.com', 
-          phone: '987-654-3210', 
-          age: 28, 
-          gender: 'Female', 
-          bloodGroup: 'A+', 
-          lastVisit: formatDate(daysAgo(4)), 
-          totalVisits: 3,
-          medicalHistory: ['Asthma'],
-          allergies: ['Dust', 'Pollen'],
-          currentMedications: ['Albuterol Inhaler'],
-          visitHistory: [
-            { date: formatDate(daysAgo(4)), type: 'Consultation', status: 'Completed', notes: 'Breathing improved' },
-            { date: formatDate(daysAgo(45)), type: 'Initial Visit', status: 'Completed', notes: 'Asthma diagnosis' },
-          ]
-        },
-        { 
-          id: '3', 
-          name: 'Bob Wilson', 
-          email: 'bob@example.com', 
-          phone: '555-123-4567', 
-          age: 45, 
-          gender: 'Male', 
-          bloodGroup: 'B-', 
-          lastVisit: formatDate(daysAgo(7)), 
-          totalVisits: 8,
-          medicalHistory: ['High Cholesterol', 'Back Pain'],
-          allergies: [],
-          currentMedications: ['Atorvastatin 20mg', 'Ibuprofen PRN'],
-          visitHistory: [
-            { date: formatDate(daysAgo(7)), type: 'Follow-up', status: 'Completed', notes: 'Cholesterol levels improved' },
-            { date: formatDate(daysAgo(60)), type: 'General Checkup', status: 'Completed', notes: 'Annual physical' },
-          ]
-        },
-        { 
-          id: '4', 
-          name: 'Alice Brown', 
-          email: 'alice@example.com', 
-          phone: '555-987-6543', 
-          age: 32, 
-          gender: 'Female', 
-          bloodGroup: 'AB+', 
-          lastVisit: formatDate(daysAgo(1)), 
-          totalVisits: 2,
-          medicalHistory: ['Migraines'],
-          allergies: ['Sulfa drugs'],
-          currentMedications: ['Sumatriptan PRN'],
-          visitHistory: [
-            { date: formatDate(daysAgo(1)), type: 'Follow-up', status: 'Completed', notes: 'Migraine frequency reduced' },
-            { date: formatDate(daysAgo(20)), type: 'Initial Visit', status: 'Completed', notes: 'New patient intake' },
-          ]
-        },
-        { 
-          id: '5', 
-          name: 'Charlie Davis', 
-          email: 'charlie@example.com', 
-          phone: '555-111-2222', 
-          age: 55, 
-          gender: 'Male', 
-          bloodGroup: 'O-', 
-          lastVisit: formatDate(daysAgo(14)), 
-          totalVisits: 12,
-          medicalHistory: ['Arthritis', 'Hypertension', 'Heart Disease'],
-          allergies: ['Aspirin', 'Shellfish'],
-          currentMedications: ['Metoprolol 50mg', 'Losartan 100mg', 'Naproxen 500mg'],
-          visitHistory: [
-            { date: formatDate(daysAgo(14)), type: 'Cardiology Review', status: 'Completed', notes: 'ECG normal, continue medications' },
-            { date: formatDate(daysAgo(45)), type: 'General Checkup', status: 'Completed', notes: 'Routine monitoring' },
-          ]
-        },
-      ]);
+      // Show empty state for new doctors
+      setPatients([]);
     } finally {
       setLoading(false);
     }
@@ -345,11 +282,16 @@ const DoctorPatients = () => {
         {/* Patients Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredPatients.length === 0 ? (
-            <div className="col-span-full text-center py-12">
-              <svg className="w-16 h-16 text-gray-300 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              <p className="text-gray-500 text-lg">No patients found</p>
+            <div className="col-span-full text-center py-16 bg-white rounded-xl shadow-md">
+              <div className="w-20 h-20 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                <svg className="w-10 h-10 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+              </div>
+              <h3 className="text-xl font-semibold text-gray-900 mb-2">No patients yet</h3>
+              <p className="text-gray-500 text-sm max-w-sm mx-auto">
+                Your patient list will grow as patients book appointments with you and complete their visits.
+              </p>
             </div>
           ) : (
             filteredPatients.map((patient) => (

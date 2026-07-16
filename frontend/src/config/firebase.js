@@ -15,7 +15,7 @@ const firebaseConfig = {
   apiKey: "AIzaSyB0PhUw-_HmUZ30sWf1ap2zsJQq8fhGkv0",
   authDomain: "doctor-verification-system.firebaseapp.com",
   projectId: "doctor-verification-system",
-  storageBucket: "doctor-verification-system.firebasestorage.app",
+  storageBucket: "doctor-verification-system.appspot.com",
   messagingSenderId: "165685009442",
   appId: "1:165685009442:web:abdf0c05756ab0f14dfe7b",
   measurementId: "G-YZH05RNWYD"

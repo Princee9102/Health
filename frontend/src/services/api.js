@@ -57,6 +57,7 @@ export const doctorsAPI = {
   getById: (doctorId) => api.get(`/doctors/${doctorId}`),
   getByDepartment: (department) => api.get(`/doctors/department/${encodeURIComponent(department)}`),
   getDepartments: () => api.get('/doctors/departments'),
+  delete: (doctorId) => api.delete(`/doctors/${doctorId}`),
 };
 
 // Doctor Dashboard API calls

@@ -1,18 +1,13 @@
-const googleSheetsService = require('../services/googleSheetsService');
 
-const DOCTORS_SHEET = 'Doctors';
+const firestoreService = require('../services/firestoreService');
 
 // Get all doctors
 exports.getAllDoctors = async (req, res) => {
   try {
-    const doctors = await googleSheetsService.getSheetData(DOCTORS_SHEET);
-
-    // Filter active doctors only
-    const activeDoctors = doctors.filter((doc) => doc.Status === 'Active');
-
+    const doctors = await firestoreService.getAllDoctors();
     res.json({
       success: true,
-      data: activeDoctors,
+      data: doctors,
     });
   } catch (error) {
     console.error('Get doctors error:', error);
@@ -28,13 +23,10 @@ exports.getAllDoctors = async (req, res) => {
 exports.getDoctorsByDepartment = async (req, res) => {
   try {
     const { department } = req.params;
-
-    const allDoctors = await googleSheetsService.getSheetData(DOCTORS_SHEET);
-    
+    const allDoctors = await firestoreService.getAllDoctors();
     const doctors = allDoctors.filter(
-      (doc) => doc.Department === department && doc.Status === 'Active'
+      (doc) => doc.Department === department && doc.status === 'Active'
     );
-
     res.json({
       success: true,
       data: doctors,
@@ -53,21 +45,16 @@ exports.getDoctorsByDepartment = async (req, res) => {
 exports.getDoctorById = async (req, res) => {
   try {
     const { doctorId } = req.params;
-
-    const doctors = await googleSheetsService.findRows(DOCTORS_SHEET, {
-      DoctorID: doctorId,
-    });
-
-    if (doctors.length === 0) {
+    const doctor = await firestoreService.getDoctorById(doctorId);
+    if (!doctor) {
       return res.status(404).json({
         success: false,
         message: 'Doctor not found',
       });
     }
-
     res.json({
       success: true,
-      data: doctors[0],
+      data: doctor,
     });
   } catch (error) {
     console.error('Get doctor error:', error);
@@ -82,11 +69,9 @@ exports.getDoctorById = async (req, res) => {
 // Get all departments
 exports.getDepartments = async (req, res) => {
   try {
-    const doctors = await googleSheetsService.getSheetData(DOCTORS_SHEET);
-
+    const doctors = await firestoreService.getAllDoctors();
     // Extract unique departments
     const departments = [...new Set(doctors.map((doc) => doc.Department))].filter(Boolean);
-
     res.json({
       success: true,
       data: departments,
@@ -96,6 +81,36 @@ exports.getDepartments = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to fetch departments',
+      error: error.message,
+    });
+  }
+};
+
+// Delete a doctor by ID
+exports.deleteDoctor = async (req, res) => {
+  try {
+    const { doctorId } = req.params;
+    console.log('🗑️ Deleting doctor:', doctorId);
+    
+    if (!doctorId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Doctor ID is required',
+      });
+    }
+
+    await firestoreService.deleteDoctor(doctorId);
+    console.log('✅ Doctor deleted successfully:', doctorId);
+    
+    res.json({
+      success: true,
+      message: 'Doctor deleted successfully',
+    });
+  } catch (error) {
+    console.error('❌ Delete doctor error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to delete doctor',
       error: error.message,
     });
   }
